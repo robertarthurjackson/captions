@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Captions">
+<title>Live captions</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<!-- Landing -->
+<section id="v-home" class="view">
+  <h1>Live captions</h1>
+  <a class="big" href="#/speak">🎤 Speak <small>(coach)</small></a>
+  <a class="big" href="#/watch">👀 Watch <small>(her phone)</small></a>
+  <a class="big" href="#/solo">📱 Solo <small>(this phone listens and shows)</small></a>
+  <p class="note">Speak and Solo need the microphone (Chrome on Android, or Safari on iPhone). Watch only shows text.</p>
+</section>
+
+<!-- Watch: ask for code -->
+<section id="v-join" class="view">
+  <h1>Watch</h1>
+  <p>Type the code shown on the coach's phone</p>
+  <form id="join-form">
+    <input id="join-code" autocomplete="off" autocapitalize="characters" maxlength="5" placeholder="ABCD" inputmode="text">
+    <button class="big" type="submit">Open</button>
+  </form>
+  <a class="back" href="#/">‹ Back</a>
+</section>
+
+<!-- Coach console -->
+<section id="v-speak" class="view">
+  <div class="bar">
+    <a class="back" href="#/">‹</a>
+    <div class="room">Code <b id="room-code">····</b> <span id="speak-net" class="dot"></span> <small id="watchers" class="note"></small></div>
+    <button id="show-qr" class="small">QR</button>
+  </div>
+  <div id="qr-box" class="qr-box" hidden>
+    <canvas id="qr"></canvas>
+    <div id="watch-link" class="link"></div>
+    <div class="row"><button id="copy-link" class="small">Copy link</button><button id="new-room" class="small">New code</button><button id="hide-qr" class="small">Hide</button></div>
+  </div>
+  <div class="row">
+    <button id="mic" class="mic">🎤 Start listening</button>
+  </div>
+  <div id="mic-msg" class="msg"></div>
+  <div class="drillhead">Drill now: <b id="speak-drill">none</b></div>
+  <div id="drill-buttons" class="drills"></div>
+  <div class="row"><button id="edit-drills" class="small">Edit drills</button><button id="clear-drill" class="small">No drill</button><button id="clear-text" class="small">Clear text</button></div>
+  <div id="drill-editor" hidden>
+    <p class="note">One drill per line. Extra words that should also trigger it go after a slash, e.g. <i>water break / water / drink</i>.</p>
+    <textarea id="drill-text" rows="7"></textarea>
+    <div class="row"><button id="save-drills" class="small">Save</button><button id="reset-drills" class="small">Defaults</button></div>
+  </div>
+  <form id="type-form" class="row">
+    <input id="type-text" placeholder="Or type a message…" autocomplete="off">
+    <button class="small" type="submit">Send</button>
+  </form>
+  <div class="preview-label">What she sees:</div>
+  <div id="speak-screen" class="screen mini"></div>
+</section>
+
+<!-- Caption screen (Watch + Solo) -->
+<section id="v-screen" class="view">
+  <div id="screen" class="screen full"></div>
+  <div class="hud">
+    <a class="hbtn" href="#/" title="Home">‹</a>
+    <span id="hud-status" class="status"></span>
+    <button class="hbtn" id="font-dn" title="Smaller">A−</button>
+    <button class="hbtn" id="font-up" title="Bigger">A+</button>
+    <button class="hbtn" id="solo-mic" hidden>🎤</button>
+  </div>
+</section>
+
+<script src="/vendor/qr.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+[Unit]
+Description=Live captions PWA + relay (port 8099; public via Cloudflare tunnel)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=household
+Group=household
+WorkingDirectory=/home/household/projects/captions
+ExecStart=/usr/bin/python3 /home/household/projects/captions/server.py 8099
+Restart=always
+RestartSec=5
+StartLimitBurst=5
+StartLimitIntervalSec=60
+
+StandardOutput=append:/home/household/logs/captions.log
+StandardError=append:/home/household/logs/captions.err.log
+
+# --- hardening (same as rolodex) --------------------------------------------
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+# server keeps rooms in memory; it writes only logs
+ReadWritePaths=/home/household/logs
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+InaccessiblePaths=/var/run/docker.sock /home/umbrel/umbrel/app-data
+
+# LAN + tailnet + localhost (cloudflared on this host reaches it via localhost).
+IPAddressDeny=any
+IPAddressAllow=localhost 192.168.1.0/24 100.64.0.0/10
+
+MemoryMax=128M
+CPUQuota=50%
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target
