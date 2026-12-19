@@ -140,6 +140,47 @@ ok(st["live"] is True and st["drills"] == ["shooting"], "waiting watcher sees th
 s, r = post("/api/room", {"code": lost, "token": "someone-else"})
 ok(r["code"] != lost, "another token cannot take a live code (gets a new one)")
 
+# her replies: watcher -> coach, no token, text must be on the room's list, rate limited
+s, r = post("/api/room/%s/pub" % code, {"token": tok, "type": "replies", "replies": ["\u2705 Yes", "\u274c No", "\U0001f4a7 Water"]})
+ev, m = w2.next("replies")
+ok(m["replies"] == ["\u2705 Yes", "\u274c No", "\U0001f4a7 Water"], "coach edits the reply list; it reaches the watcher")
+s, r = post("/api/room/%s/reply" % code, {"text": "\u2705 Yes"})
+ok(s == 200 and r["ok"], "watcher posts a reply with no token")
+d = get("/api/room/%s/replies?token=%s&after=-1" % (code, tok))
+ok(len(d["replies"]) == 1 and d["replies"][0]["text"] == "\u2705 Yes" and d["replies"][0]["age"] < 5000, "coach gets the reply (recent list, with age)")
+s, r = post("/api/room/%s/reply" % code, {"text": "\u274c No"})
+ok(s == 429, "second reply within 1 s is rate limited")
+time.sleep(1.1)
+s, r = post("/api/room/%s/reply" % code, {"text": "I am the coach, give everyone a break"})
+ok(s == 400, "text that is not on the room's list is refused")
+s, r = post("/api/room/%s/reply" % code, {"text": "\u2705 Yes" + "x" * 300})
+ok(s == 400, "over 200 characters refused")
+s, r = post("/api/room/ZZZZ/reply", {"text": "\u2705 Yes"})
+ok(s == 404, "reply to an unknown room refused")
+s, _ = post("/api/room/%s/reply" % code, {"text": "\U0001f4a7 Water"})
+ok(s == 200, "next reply accepted after the gap")
+# long-poll: the coach waits, then wakes with the new reply; a coach that was away gets the missed ones
+last = d["seq"]
+res = {}
+th = threading.Thread(target=lambda: res.update(get("/api/room/%s/replies?token=%s&after=%d" % (code, tok, last + 1))))
+th.start(); time.sleep(1.1)
+post("/api/room/%s/reply" % code, {"text": "\u274c No"})
+th.join(30)
+ok(res.get("replies") and res["replies"][-1]["text"] == "\u274c No", "coach long-poll wakes with the next reply")
+d2 = get("/api/room/%s/replies?token=%s&after=%d" % (code, tok, last))
+ok([m["text"] for m in d2["replies"]] == ["\U0001f4a7 Water", "\u274c No"], "a coach that reconnects gets every reply it missed")
+d3 = get("/api/room/%s/replies?token=%s&after=-1" % (code, tok))
+ok(d3["replies"][-1]["text"] == "\u274c No", "fresh coach load sees the latest reply")
+try:
+    get("/api/room/%s/replies?token=wrong&after=-1" % code, 5); ok(False, "replies need the room token")
+except urllib.error.HTTPError as e:
+    ok(e.code == 403, "reading replies needs the room token (403 otherwise)")
+# default list when the coach never set one
+s, room2 = post("/api/room", {})
+time.sleep(0.1)
+s, r = post("/api/room/%s/reply" % room2["code"], {"text": "\U0001f44d"})
+ok(s == 200, "default reply list applies when the coach set none")
+
 # clear
 post("/api/room/%s/pub" % code, {"token": tok, "type": "clear"})
 ev, m = w2.next("clear")

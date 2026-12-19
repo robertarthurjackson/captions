@@ -13,6 +13,9 @@ const DEFAULT_DRILLS = ["passing / pass", "dribbling / dribble", "shooting / sho
   "warm up / warmup / warm-up", "stretching / stretch", "defense / defence", "scrimmage / game", "cool down", "huddle"];
 const drillList = () => LS.get("drills", DEFAULT_DRILLS);
 const drillName = (entry) => entry.split("/")[0].trim();
+const DEFAULT_REPLIES = ["✅ Yes", "❌ No", "🔁 Again?", "✋ Break", "💧 Water", "🤕 Hurt", "🏁 Done", "👍"];
+const replyList = () => { const l = LS.get("replies", null); return Array.isArray(l) && l.length ? l : DEFAULT_REPLIES; };
+const clockTime = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /* ---------------- caption screen renderer ---------------- */
 class Screen {
@@ -126,6 +129,94 @@ document.addEventListener("visibilitychange", () => Wake._get());
 // iOS sometimes needs a gesture: retry on any tap
 document.addEventListener("click", () => Wake._get(), true);
 
+/* ---------------- her replies ----------------
+   Her side: big hold-to-send buttons (ReplyPanel). Coach side (Speak) and Solo: Inbox shows each arriving reply as a
+   full-screen banner with the time, vibrates where the browser can (not iOS Safari: the flash is what counts), keeps a
+   short recent list, and goes away when tapped. */
+const Inbox = {
+  items: [], count: 0,
+  init() {
+    if (this.ready) return; this.ready = true;
+    $("reply-overlay").addEventListener("click", () => this.dismiss());
+  },
+  push(text, t) {
+    this.init(); t = t || Date.now();
+    this.items.unshift({ text, t }); if (this.items.length > 20) this.items.pop();
+    this.count++; this.render();
+    const o = $("reply-overlay"); o.hidden = false; o.style.animation = "none"; void o.offsetWidth; o.style.animation = "";
+    $("ro-text").textContent = text; $("ro-time").textContent = clockTime(t); $("ro-count").textContent = this.count > 1 ? "(" + this.count + " new)" : "";
+    try { if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 300]); } catch (e) {}
+  },
+  dismiss() { this.count = 0; $("reply-overlay").hidden = true; },
+  render() {
+    const line = (it, big) => { const d = document.createElement("div"); const b = document.createElement(big ? "b" : "span"); b.textContent = it.text; const sm = document.createElement("small"); sm.textContent = clockTime(it.t); d.append(b, sm); return d; };
+    const list = $("replies-recent");
+    if (list) { list.replaceChildren(...this.items.slice(0, 5).map((it) => line(it, true))); const h = $("replies-hint"); if (h) h.textContent = this.items.length ? "(latest first)" : "(none yet)"; }
+    $("ro-recent").replaceChildren(...this.items.slice(1, 4).map((it) => line(it, false)));
+  },
+};
+
+const splitReply = (t) => {
+  const m = /^(\S+)\s+(.+)$/.exec(t);
+  if (m && !/[A-Za-z0-9]/.test(m[1])) return [m[1], m[2]];
+  return /[A-Za-z0-9]/.test(t) ? ["", t] : [t, ""];
+};
+/* o: {list, send(text) -> Promise<bool>, openKey, openDefault}. Hold ~0.5 s to send; the fill shows progress; a bump does nothing. */
+function ReplyPanel(o) {
+  const HOLD_MS = 500, LOCK_MS = 1200;
+  const panel = $("reply-panel"), grid = $("rp-grid"), st = $("rp-status"), tog = $("rp-toggle"), view = $("v-screen");
+  let locked = false, stT = null, alive = true, shown = "";
+  const idle = () => { st.className = "rp-status"; st.textContent = "Hold a button to answer the coach"; };
+  const say = (cls, txt, ms) => { st.className = "rp-status " + cls; st.textContent = txt; clearTimeout(stT); stT = setTimeout(idle, ms); };
+  const measure = () => { view.style.setProperty("--rp-h", (panel.hidden ? 0 : panel.offsetHeight) + "px"); };
+  const setOpen = (on) => {
+    panel.hidden = !on; view.classList.toggle("rp-open", on); tog.setAttribute("aria-expanded", String(on)); tog.classList.toggle("on", !on);
+    LS.set(o.openKey, on); measure();
+  };
+  const fire = async (btn, text) => {
+    locked = true; grid.querySelectorAll(".rb").forEach((b) => b.classList.add("lock")); say("", "Sending…", 8000);
+    let ok = false; try { ok = await o.send(text); } catch (e) {}
+    if (!alive) return;
+    if (ok) { btn.classList.add("sent"); say("sent", "Sent ✓  " + text, 2500); }
+    else say("bad", "Not sent. Hold the button again.", 4000);
+    setTimeout(() => { locked = false; grid.querySelectorAll(".rb").forEach((b) => b.classList.remove("lock", "sent")); }, ok ? LOCK_MS + 800 : 400);
+  };
+  const holdable = (btn, text) => {
+    const fill = btn.querySelector(".fill"); let timer = null;
+    const stop = () => { if (!timer) return; clearTimeout(timer); timer = null; btn.classList.remove("holding"); fill.style.transition = "none"; fill.style.transform = "scaleX(0)"; };
+    const start = (e) => {
+      if (e.cancelable) e.preventDefault();
+      if (locked || timer) return;
+      btn.classList.add("holding"); fill.style.transition = "transform " + HOLD_MS + "ms linear"; void fill.offsetWidth; fill.style.transform = "scaleX(1)";
+      timer = setTimeout(() => { timer = null; stop(); fire(btn, text); }, HOLD_MS);
+    };
+    btn.addEventListener("pointerdown", start);
+    ["pointerup", "pointercancel", "pointerleave"].forEach((ev) => btn.addEventListener(ev, stop));
+    btn.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && !e.repeat) start(e); });
+    btn.addEventListener("keyup", stop); btn.addEventListener("blur", stop);
+    btn.addEventListener("contextmenu", (e) => e.preventDefault());
+  };
+  const setList = (list) => {
+    list = (list && list.length ? list : DEFAULT_REPLIES).slice(0, 12);
+    const key = JSON.stringify(list); if (key === shown && grid.children.length) return;   // do not rebuild (and cancel a hold) when nothing changed
+    shown = key; grid.replaceChildren();
+    list.forEach((text) => {
+      const [em, tx] = splitReply(text);
+      const b = document.createElement("button"); b.type = "button"; b.className = "rb"; b.dataset.reply = text; b.setAttribute("aria-label", "Hold to send: " + text);
+      const f = document.createElement("span"); f.className = "fill";
+      const e1 = document.createElement("span"); e1.className = "em"; e1.textContent = em;
+      const t1 = document.createElement("span"); t1.className = "tx"; t1.textContent = tx;
+      b.append(f, e1, t1); holdable(b, text); grid.appendChild(b);
+    });
+    measure();
+  };
+  const onResize = () => measure();
+  tog.hidden = false; tog.onclick = () => setOpen(panel.hidden);
+  addEventListener("resize", onResize); idle(); setList(o.list);
+  setOpen(LS.get(o.openKey, o.openDefault));
+  return { setList, leave() { alive = false; clearTimeout(stT); removeEventListener("resize", onResize); tog.hidden = true; panel.hidden = true; view.classList.remove("rp-open"); view.style.removeProperty("--rp-h"); } };
+}
+
 /* ---------------- views ---------------- */
 let current = null; // active controller with .leave()
 function show(id) { document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.id === id)); }
@@ -187,7 +278,10 @@ function Solo() {
   });
   btn.onclick = () => { if (L.want) L.stop(); else L.start(); };
   L.start();
-  return { leave() { L.stop(); btn.hidden = true; Wake.off(); } };
+  // one phone does everything: the reply buttons (hidden until opened with 💬) show the banner on this same phone
+  Inbox.init();
+  const rp = ReplyPanel({ list: replyList(), send: async (t) => { Inbox.push(t, Date.now()); return true; }, openKey: "rpOpenSolo", openDefault: false });
+  return { leave() { L.stop(); btn.hidden = true; rp.leave(); Inbox.dismiss(); Wake.off(); } };
 }
 
 /* ---- Watch ----
@@ -200,16 +294,21 @@ function Watch(code) {
   const cid = LS.get("cid", null) || Math.random().toString(36).slice(2, 10); LS.set("cid", cid);
   let es = null, last = Date.now(), alive = true, retry = 0, timer = null, live = false, gotState = false, seq = -1;
   let mode = LS.get("poll", false) || !window.EventSource ? "poll" : "sse", pollGen = 0, ctrl = null;
+  const rp = ReplyPanel({ list: DEFAULT_REPLIES, openKey: "rpOpen", openDefault: true, send: async (text) => {
+    const r = await fetch("/api/room/" + code + "/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, cid }) });
+    return r.ok;
+  } });
   const status = () => hud((live ? "Live · room " : "Room ") + code + (live ? "" : " · waiting for the coach"), false);
   const apply = (m) => {
     if (m.type === "interim") scr.setInterim(m.text);
     else if (m.type === "final") scr.final(m.text);
     else if (m.type === "drill") scr.setDrill(m.drill);
     else if (m.type === "clear") scr.clear();
-    else if (m.type === "state") { live = m.state.live; scr.load(m.state); }
+    else if (m.type === "replies") rp.setList(m.replies);
+    else if (m.type === "state") { live = m.state.live; scr.load(m.state); rp.setList(m.state.replies); }
     if (m.seq != null) seq = m.seq;
   };
-  const loadState = (st) => { live = st.live; seq = st.seq; scr.load(st); gotState = true; retry = 0; status(); };
+  const loadState = (st) => { live = st.live; seq = st.seq; scr.load(st); rp.setList(st.replies); gotState = true; retry = 0; status(); };
 
   const openSSE = () => {
     if (!alive) return;
@@ -254,7 +353,7 @@ function Watch(code) {
   };
   document.addEventListener("visibilitychange", wake); addEventListener("online", wake);
   open();
-  return { leave() { alive = false; pollGen++; clearInterval(dog); clearTimeout(timer); if (es) es.close(); if (ctrl) ctrl.abort(); document.removeEventListener("visibilitychange", wake); removeEventListener("online", wake); Wake.off(); } };
+  return { leave() { alive = false; pollGen++; clearInterval(dog); clearTimeout(timer); if (es) es.close(); if (ctrl) ctrl.abort(); document.removeEventListener("visibilitychange", wake); removeEventListener("online", wake); rp.leave(); Wake.off(); } };
 }
 
 /* ---- Watch, static build: encrypted MQTT relay (see mqtt_relay.js) ---- */
@@ -262,15 +361,17 @@ function WatchStatic(secret) {
   LS.set("lastWatch", secret);
   const scr = screenView("Waiting for the coach…");
   $("solo-mic").hidden = true;
-  let up = 0, total = 2, live = false;
+  let up = 0, total = 2, live = false, w = null;
+  const rp = ReplyPanel({ list: DEFAULT_REPLIES, openKey: "rpOpen", openDefault: true, send: (text) => (w ? w.sendReply(text) : false) });
   const status = () => {
     if (!up) hud("Connecting…", true);
     else hud(live ? "Live" : "Connected · waiting for the coach", false);
   };
-  const w = new CapRelay.Watcher({
+  w = new CapRelay.Watcher({
     secret,
-    onState: (st) => { scr.load(st); },
+    onState: (st) => { scr.load(st); rp.setList(st.replies); },
     onMsg: (m) => {
+      if (m.type === "replies") rp.setList(m.replies);
       if (m.type === "interim") scr.setInterim(m.text);
       else if (m.type === "final") scr.final(m.text);
       else if (m.type === "drill") scr.setDrill(m.drill);
@@ -283,7 +384,7 @@ function WatchStatic(secret) {
   w.ready.catch(() => hud("This browser can't decrypt here. Use up-to-date Chrome or Safari.", true));
   const wake = () => { if (document.visibilityState === "visible") w.kick(); };
   document.addEventListener("visibilitychange", wake); addEventListener("online", wake);
-  return { leave() { w.stop(); document.removeEventListener("visibilitychange", wake); removeEventListener("online", wake); Wake.off(); } };
+  return { leave() { w.stop(); document.removeEventListener("visibilitychange", wake); removeEventListener("online", wake); rp.leave(); Wake.off(); } };
 }
 
 /* ---- Speak (coach) ---- */
@@ -292,6 +393,7 @@ function Speak() {
   const preview = new Screen($("speak-screen"), { keep: 4, placeholder: "Nothing yet" });
   preview.setFont(26);
   let room = LS.get("room", null), alive = true;
+  Inbox.init(); Inbox.render();
   let match = makeMatcher(drillList()), seen = new Set(), drill = "";
   const net = (ok) => { $("speak-net").className = "dot " + (ok ? "ok" : "bad"); };
 
@@ -306,9 +408,10 @@ function Speak() {
   const openChan = () => {
     if (chan) chan.stop(false);
     chan = new CapRelay.Coach({
-      secret: room.secret, drills: drillList().map(drillName), initial: saved,
+      secret: room.secret, drills: drillList().map(drillName), replies: replyList(), initial: saved,
+      onReply: (m) => { Inbox.push(m.text, m.t); saved.rid = m.id; LS.set("cstate", saved); },
       onNet: (u) => net(u > 0),
-      onState: (st) => { saved = { lines: st.lines, drill: st.drill }; LS.set("cstate", saved); },
+      onState: (st) => { saved = { lines: st.lines, drill: st.drill, rid: st.rid }; LS.set("cstate", saved); },
     });
     chan.ready.catch(() => { $("mic-msg").textContent = "This browser can't encrypt here. Open the page from https://robroth.ca/captions/ in an up-to-date Chrome or Safari."; });
   };
@@ -317,7 +420,7 @@ function Speak() {
     showRoom(); net(false); openChan();
   };
   const claim = STATIC ? claimStatic : async () => {
-    const body = { drills: drillList().map(drillName) };
+    const body = { drills: drillList().map(drillName), replies: replyList() };
     if (room) { body.code = room.code; body.token = room.token; }
     const r = await api("/api/room", body);
     if (r.status >= 300) throw new Error(r.data.error || "room failed");
@@ -399,6 +502,28 @@ function Speak() {
     LS.set("drills", list); drawDrills(); $("drill-editor").hidden = true;
     send({ type: "drills", drills: list.map(drillName) });
   };
+  $("edit-replies").onclick = () => { $("reply-editor").hidden = !$("reply-editor").hidden; $("reply-text").value = replyList().join("\n"); };
+  $("reset-replies").onclick = () => { $("reply-text").value = DEFAULT_REPLIES.join("\n"); };
+  $("save-replies").onclick = () => {
+    const list = $("reply-text").value.split("\n").map((s) => s.trim().slice(0, 40)).filter(Boolean).slice(0, 12);
+    LS.set("replies", list.length ? list : null); $("reply-editor").hidden = true;
+    send({ type: "replies", replies: replyList() });
+  };
+  // server build: her replies come over a long-poll with the room token (the last 20 are kept, so a reconnect gets the latest)
+  let rafter = -1, rctl = null;
+  const replyLoop = async () => {
+    while (alive && !STATIC) {
+      if (!room) { await new Promise((res) => setTimeout(res, 1000)); continue; }
+      rctl = new AbortController(); const kill = setTimeout(() => rctl.abort(), 35000);
+      try {
+        const r = await fetch("/api/room/" + room.code + "/replies?after=" + rafter + "&token=" + encodeURIComponent(room.token), { cache: "no-store", signal: rctl.signal });
+        if (!r.ok) throw new Error("http " + r.status);
+        const d = await r.json(); rafter = d.seq;
+        (d.replies || []).filter((m) => m.age < 120000).forEach((m) => Inbox.push(m.text, Date.now() - m.age));
+      } catch (e) { if (alive) await new Promise((res) => setTimeout(res, 2000)); }
+      finally { clearTimeout(kill); }
+    }
+  };
   $("type-form").onsubmit = (e) => {
     e.preventDefault(); const t = $("type-text").value.trim(); if (!t) return;
     $("type-text").value = ""; detect(t, true); preview.final(t); send({ type: "final", text: t });
@@ -412,10 +537,11 @@ function Speak() {
   $("qr-box").hidden = !!LS.get("qrSeen", false); LS.set("qrSeen", true);
   if (STATIC) { $("watchers").textContent = ""; if (saved.drill) { drill = saved.drill; preview.setDrill(drill, false); $("speak-drill").textContent = drill; (saved.lines || []).forEach((t) => preview.final(t)); drawDrills(); } }
   claim().then(() => {}).catch(() => net(false));
+  replyLoop();
   Wake.on();
   const wakeNet = () => { if (STATIC && document.visibilityState === "visible" && chan) chan.kick(false); };
   document.addEventListener("visibilitychange", wakeNet); addEventListener("online", wakeNet);
-  return { leave() { alive = false; L.stop(); lipsCtl.stop(); if (chan) chan.stop(false); document.removeEventListener("visibilitychange", wakeNet); removeEventListener("online", wakeNet); Wake.off(); } };
+  return { leave() { alive = false; if (rctl) rctl.abort(); Inbox.dismiss(); L.stop(); lipsCtl.stop(); if (chan) chan.stop(false); document.removeEventListener("visibilitychange", wakeNet); removeEventListener("online", wakeNet); Wake.off(); } };
 }
 
 /* ---- Lip reading (coach phone camera -> server -> text/drill) ----

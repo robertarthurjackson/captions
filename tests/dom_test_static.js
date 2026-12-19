@@ -16,6 +16,7 @@ async function page(hash, opts = {}) {
       w.__capMqttOpts = { timerVariant: "native" };   // no Worker in jsdom
       w.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() {} });
       w.confirm = () => true;
+      w.__vib = []; Object.defineProperty(w.navigator, "vibrate", { value: (p) => { w.__vib.push(p); return true; } });
       if (opts.speech) {
         w.__recs = [];
         w.webkitSpeechRecognition = class { constructor() { w.__recs.push(this); } start() { setTimeout(() => this.onstart && this.onstart(), 5); } abort() { setTimeout(() => this.onend && this.onend(), 5); } stop() { this.abort(); } };
@@ -68,6 +69,23 @@ async function until(f, ms) { const t = Date.now(); while (Date.now() - t < ms) 
   bad.document.getElementById("join-code").value = "ABCD";
   bad.document.getElementById("join-form").dispatchEvent(new bad.Event("submit", { cancelable: true }));
   check(/16/.test(txt(bad, "join-err")), "a short code is refused with a message");
+
+  // her reply buttons over the encrypted relay
+  const btns = [...her.document.querySelectorAll("#rp-grid .rb")];
+  check(btns.length === 8 && !her.document.getElementById("reply-panel").hidden, "her phone shows 8 reply buttons (static build)");
+  const wb = btns.find((b) => b.dataset.reply === "💧 Water");
+  wb.dispatchEvent(new her.Event("pointerdown", { cancelable: true })); await sleep(200); wb.dispatchEvent(new her.Event("pointerup", { cancelable: true })); await sleep(800);
+  check(coach.document.getElementById("reply-overlay").hidden, "static: a short bump sends nothing");
+  wb.dispatchEvent(new her.Event("pointerdown", { cancelable: true })); await sleep(700);
+  check(/Sent ✓/.test(txt(her, "rp-status")), "static: her screen says Sent ✓");
+  check(await until(() => !coach.document.getElementById("reply-overlay").hidden && txt(coach, "ro-text") === "💧 Water", 15000), "static: coach banner shows 💧 Water with the time " + txt(coach, "ro-time"));
+  check(coach.__vib.length === 1, "static: coach vibrated once (both brokers deduped)");
+  coach.document.getElementById("reply-overlay").dispatchEvent(new coach.Event("click", { bubbles: true }));
+  check(coach.document.getElementById("reply-overlay").hidden && /Water/.test(txt(coach, "replies-recent")), "static: dismissed, and kept in the recent list");
+  coach.document.getElementById("edit-replies").click();
+  coach.document.getElementById("reply-text").value = "🍎 Snack\n✅ Yes";
+  coach.document.getElementById("save-replies").click();
+  check(await until(() => her.document.querySelectorAll("#rp-grid .rb").length === 2, 15000), "static: edited reply list reaches her phone");
 
   check(errors.length === 0, "no script errors" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));
   process.exit(process.exitCode || 0);

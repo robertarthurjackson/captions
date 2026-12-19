@@ -67,6 +67,14 @@
     </div>
     <div id="lips-msg" class="msg"></div>
   </details>
+  <div class="drillhead">Her replies <small class="note" id="replies-hint">(none yet)</small></div>
+  <div id="replies-recent" class="recent"></div>
+  <div class="row"><button id="edit-replies" class="small">Edit reply buttons</button></div>
+  <div id="reply-editor" hidden>
+    <p class="note">One reply button per line, for example <i>✅ Yes</i>. Start with an emoji, then the word. She gets these as big hold-to-send buttons (6 to 8 fit best).</p>
+    <textarea id="reply-text" rows="9"></textarea>
+    <div class="row"><button id="save-replies" class="small">Save</button><button id="reset-replies" class="small">Defaults</button></div>
+  </div>
   <div class="drillhead">Drill now: <b id="speak-drill">none</b></div>
   <div id="drill-buttons" class="drills"></div>
   <div class="row"><button id="edit-drills" class="small">Edit drills</button><button id="clear-drill" class="small">No drill</button><button id="clear-text" class="small">Clear text</button></div>
@@ -86,14 +94,27 @@
 <!-- Caption screen (Watch + Solo) -->
 <section id="v-screen" class="view">
   <div id="screen" class="screen full"></div>
+  <div id="reply-panel" class="rpanel" hidden>
+    <div id="rp-status" class="rp-status" role="status" aria-live="polite">Hold a button to answer the coach</div>
+    <div id="rp-grid" class="rp-grid"></div>
+  </div>
   <div class="hud">
     <a class="hbtn" href="#/" title="Home">‹</a>
     <span id="hud-status" class="status"></span>
     <button class="hbtn" id="font-dn" title="Smaller">A−</button>
     <button class="hbtn" id="font-up" title="Bigger">A+</button>
+    <button class="hbtn" id="rp-toggle" title="Show or hide the reply buttons" aria-expanded="true" hidden>💬</button>
     <button class="hbtn" id="solo-mic" hidden>🎤</button>
   </div>
 </section>
+
+<!-- Her reply arrives here (coach phone and Solo); tap to dismiss -->
+<div id="reply-overlay" class="roverlay" hidden role="alertdialog" aria-live="assertive">
+  <div class="ro-head">She replied <span id="ro-time"></span> <span id="ro-count"></span></div>
+  <div id="ro-text" class="ro-text"></div>
+  <div id="ro-recent" class="ro-recent"></div>
+  <div class="ro-tap">Tap anywhere to dismiss</div>
+</div>
 
 <script src="config.js"></script>
 <script src="vendor/qr.js"></script><script src="app.js"></script>

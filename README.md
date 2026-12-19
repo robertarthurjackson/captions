@@ -34,6 +34,7 @@ shows the captions.
 - Drills: an editable list on the coach phone (localStorage). Add extra trigger words after a slash,
   e.g. `water break / water / drink`. The drill names go to her phone with the room. A change
   flashes the banner (visual only, no sound).
+- Her replies: big hold-to-send buttons (default ✅ Yes, ❌ No, 🔁 Again?, ✋ Break, 💧 Water, 🤕 Hurt, 🏁 Done, 👍; 0.5 s hold with a fill, "Sent ✓", 💬 toggle) on Watch. The coach (Speak) and Solo get a full-screen banner with the time, `navigator.vibrate`, a recent list, tap to dismiss. The list is edited on the coach phone like the drills (localStorage `cap.replies`, sent with the room state). Self-hosted: `POST /api/room/CODE/reply {text}` needs no token but the text must be on the room's list (200 chars, 1 per second per room); the coach long-polls `GET /api/room/CODE/replies?token=T&after=SEQ` (last 20 kept). Static: encrypted on the `/r` topic (never retained); the coach acks with `rid` in its state and her phone re-sends an unacked reply when the coach reconnects.
 - PWA: manifest, icons, and a network-first service worker that never caches `/api`.
 - Dependencies: Python stdlib only for the app (lip reading has its own venv, see below). The QR encoder (Kazuhiko Arase, MIT) is vendored in
   `site/vendor/qr.js` and built by `tools_bundle_qr.js`. No CDN.

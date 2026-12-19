@@ -73,3 +73,38 @@ textarea { width: 100%; font-size: 1.1rem; background: #111; color: #fff; border
 .lipsbtn { background: #00e5ff; color: #000; margin-top: 6px; user-select: none; -webkit-user-select: none; touch-action: none; }
 .lipsbtn.on { background: #ff4136; color: #fff; }
 #lips-msg { color: #9fe; }
+
+/* her reply buttons (Watch / Solo) */
+.rpanel { position: fixed; left: 0; right: 0; bottom: calc(60px + env(safe-area-inset-bottom)); padding: 8px 12px 10px;
+  background: rgba(10,10,10,0.96); border-top: 2px solid #333; max-height: 46vh; overflow-y: auto; z-index: 5; }
+.rpanel[hidden] { display: none; }
+.rp-status { text-align: center; color: #9ab; font-size: 1rem; min-height: 1.5em; margin-bottom: 6px; font-weight: 600; }
+.rp-status.sent { color: #2ecc40; font-size: 1.5rem; font-weight: 800; }
+.rp-status.bad { color: #ff7b72; font-size: 1.2rem; font-weight: 700; }
+.rp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+@media (min-aspect-ratio: 1/1) { .rp-grid { grid-template-columns: repeat(8, 1fr); } .rpanel { max-height: 40vh; } }
+.rb { position: relative; overflow: hidden; min-height: 76px; border-radius: 16px; border: 3px solid #666; background: #1c1c1c; color: #fff;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 2px;
+  font: inherit; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.rb .em { font-size: 2rem; line-height: 1; position: relative; }
+.rb .tx { font-size: 0.95rem; font-weight: 800; position: relative; }
+.rb .fill { position: absolute; inset: 0; background: #00e5ff; opacity: 0.55; transform: scaleX(0); transform-origin: left; pointer-events: none; }
+.rb.holding { border-color: #00e5ff; }
+.rb.sent { background: #1f7a2e; border-color: #2ecc40; }
+.rb.sent .tx::after { content: " ✓"; }
+.rb.lock { opacity: 0.5; }
+#v-screen.rp-open .screen.full { padding-bottom: calc(64px + var(--rp-h, 0px) + env(safe-area-inset-bottom)); }
+
+/* coach side */
+.recent { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }
+.recent div { font-size: 1.1rem; color: #ddd; }
+.recent b { color: #fff; font-size: 1.3rem; }
+.recent small { color: #888; margin-left: 6px; }
+.roverlay { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  background: #0a3d91; color: #fff; text-align: center; padding: 20px; animation: rflash 1.2s ease-out; }
+.roverlay[hidden] { display: none; }
+.ro-head { font-size: 1.3rem; font-weight: 700; opacity: 0.9; }
+.ro-text { font-size: 18vw; font-weight: 900; line-height: 1.05; overflow-wrap: anywhere; }
+.ro-recent { font-size: 1.1rem; opacity: 0.85; }
+.ro-tap { font-size: 1rem; opacity: 0.7; margin-top: 10px; }
+@keyframes rflash { 0% { background: #fff; color: #000; } 25% { background: #ffd400; color: #000; } 50% { background: #fff; color: #000; } 100% { background: #0a3d91; color: #fff; } }

@@ -7,7 +7,9 @@
    ciphertext. Brokers are used in parallel (coach publishes to both, watcher listens to both, seq numbers
    remove duplicates), so one broker being down does not stop captions.
 
-   Topics (under robroth/captions/v1/<hash>/):  s = retained state snapshot, e = live events.
+   Topics (under robroth/captions/v1/<hash>/):  s = retained state snapshot, e = live events, h = watcher hello,
+   r = her replies (watcher -> coach, never retained; the coach acks with `rid` in its state, and the watcher
+   re-sends an unacked reply when the coach comes back).
    Payloads are base64 of iv(12) + AES-GCM ciphertext; the topic suffix is bound in as additional data. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -74,7 +76,7 @@
           // watcher: events + state (+ our own hello); coach: only hellos. After the subscription is active the
           // watcher says hello and the coach answers with its state, so catch-up works even if a broker keeps no retained messages.
           if (this.o.role === "watch") c.subscribe(this.o.topic + "/+", { qos: 1 }, (err) => { if (!err && this.o.onSubscribed) this.o.onSubscribed(c); });
-          else c.subscribe(this.o.topic + "/h", { qos: 0 });
+          else { c.subscribe(this.o.topic + "/h", { qos: 0 }); c.subscribe(this.o.topic + "/r", { qos: 1 }); }
           if (this.o.onConnect) this.o.onConnect(c);
           this._status();
         });
@@ -100,7 +102,8 @@
   class Coach {
     constructor(o) {   // o: {secret, drills, initial:{lines,drill}, onNet(up,total), onState(state), mqtt, urls}
       this.o = o; const i = o.initial || {};
-      this.st = { lines: (i.lines || []).slice(-30), drill: i.drill || "", drills: o.drills || [], seq: 0 };
+      this.st = { lines: (i.lines || []).slice(-30), drill: i.drill || "", drills: o.drills || [], replies: o.replies || [], rid: i.rid || "", seq: 0 };
+      this.seen = new Set(); this.lastReply = 0;
       this.lastSeq = 0; this.lastHello = 0; this.chain = Promise.resolve(); this.pending = null; this.timer = null; this.lastInterim = 0; this.dead = false;
       this.ready = this._init();
     }
@@ -109,12 +112,24 @@
       const d = await derive(this.o.secret); this.topic = d.topic; this.key = d.key; this.st.seq = this.nextSeq();
       if (this.dead) return;
       this.relay = new Relay({ role: "coach", topic: this.topic, urls: this.o.urls, mqtt: this.o.mqtt, mqttOpts: this.o.mqttOpts, onStatus: this.o.onNet, onConnect: (c) => { this._pubState(c); },
-        onPacket: async (sub, payload) => {   // a watcher said hello: send the state again (not only to the one broker, so duplicates are cheap and deduped by seq)
+        onPacket: async (sub, payload) => {
+          if (sub === "r") return this._reply(payload);
+          // a watcher said hello: send the state again (not only to the one broker, so duplicates are cheap and deduped by seq)
           if (sub !== "h" || Date.now() - this.lastHello < 1500 || !(await open(this.key, payload, "h"))) return;
           this.lastHello = Date.now(); this._pubState();
         } });
       this.relay.start();
       this.hb = setInterval(() => { this.chain = this.chain.then(async () => this.relay.publish("e", await seal(this.key, { type: "ping" }, "e"), 0, false)).catch(() => {}); }, PING_MS);
+    }
+    async _reply(payload) {   // her reply: encrypted with the shared key, text must be one of the reply buttons, 1 per ~second
+      const m = await open(this.key, payload, "r");
+      if (!m || m.type !== "reply" || typeof m.text !== "string" || typeof m.id !== "string" || m.text.length > 200 || m.id.length > 40 || this.dead) return;
+      if (this.seen.has(m.id) || m.id === this.st.rid) { if (m.id === this.st.rid) this._pubState(); return; }   // both brokers deliver it, or a re-send we already have
+      if (this.st.replies.length && !this.st.replies.includes(m.text)) return;
+      if (Date.now() - this.lastReply < 800) return;
+      this.lastReply = Date.now(); this.seen.add(m.id); if (this.seen.size > 50) this.seen.delete(this.seen.values().next().value);
+      this.st.rid = m.id; this._pubState();
+      if (this.o.onReply) this.o.onReply({ text: m.text, id: m.id, t: Date.now() });
     }
     async _pubState(only) { const p = await seal(this.key, Object.assign({ live: true, t: Date.now() }, this.st), "s"); if (!this.dead) this.relay.publish("s", p, 1, true, only); }
     send(msg) {
@@ -136,6 +151,7 @@
       else if (msg.type === "clear") st.lines = [];
       else if (msg.type === "drill") st.drill = msg.drill || "";
       else if (msg.type === "drills") st.drills = msg.drills || [];
+      else if (msg.type === "replies") st.replies = msg.replies || [];
       st.seq = seq;
       this.relay.publish("e", await seal(this.key, Object.assign({}, msg, { seq }), "e"), 1, false);
       await this._pubState();
@@ -160,11 +176,26 @@
       this.relay.start();
       this.tick = setInterval(() => this._live(), 3000);
     }
+    /* Send her reply. Resolves true when at least one broker took it; it stays pending until the coach's state
+       carries its id (rid), and is re-sent when a live state without that id shows up (the coach reconnected). */
+    async sendReply(text) {
+      await this.ready; if (this.dead || !this.relay) return false;
+      const p = { type: "reply", text: String(text).slice(0, 200), id: Math.random().toString(36).slice(2, 12) + Date.now().toString(36), t: Date.now() };
+      if (!this.relay.clients.some((c) => c.connected)) return false;
+      this.pendingReply = p; await this._pubReply(p); return true;
+    }
+    async _pubReply(p) { this.relay.publish("r", await seal(this.key, p, "r"), 1, false); }
+    _ack(m, retained) {
+      const p = this.pendingReply; if (!p) return;
+      if (m.rid === p.id || Date.now() - p.t > 120000) this.pendingReply = null;
+      else if (!retained && !this.dead) this._pubReply(p).catch(() => {});
+    }
     _live() { const l = Date.now() - this.lastLive < LIVE_MS; if (l !== this.live) { this.live = l; if (this.o.onLive) this.o.onLive(l); } }
     async _pkt(sub, payload, retained) {
       if (this.dead || (sub !== "s" && sub !== "e") || !payload) return;
       const m = await open(this.key, payload, sub); if (!m) return;
       if (!retained) { this.lastLive = Date.now(); this._live(); }
+      if (sub === "s") this._ack(m, retained);
       if (sub === "s") { if (m.seq > this.seq) { this.seq = m.seq; this.o.onState(m); } }
       else if (m.type === "ping") { /* heartbeat only */ }
       else if (m.seq > this.seq) { this.seq = m.seq; this.o.onMsg(m); }

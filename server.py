@@ -14,6 +14,10 @@ API
                                   ": ping" comments every 15 s. Waits if the room is unknown.
   GET  /api/room/<CODE>/poll?after=SEQ  long-poll fallback: {state} or {msgs, seq}, waits up to 25 s
   POST /api/room/<CODE>/lips?token=T&mode=drill|free   body: short video clip -> lip-read text + drill
+  POST /api/room/<CODE>/reply     {text, cid?}  (no token: sent by her phone) -> {ok}
+        Text must be one of the room's reply list; max 200 chars; 1 per second per room (429).
+  GET  /api/room/<CODE>/replies?token=T&after=SEQ  coach long-poll (up to 25 s): {replies:[{seq,text,t,age}], seq}
+        The last 20 replies are kept, so a coach that reconnects still gets the latest ones.
   GET  /w/<CODE>                  302 -> /#/watch/<CODE>   (the QR / short link)
 Rooms live in memory and expire after 12 h without activity.
 """
@@ -26,6 +30,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
 CODE_RE = r"[A-Z2-9]{4,5}"
 MAX_ROOMS, MAX_TEXT, MAX_LINES, MAX_DRILLS, MAX_SUBS = 300, 600, 30, 40, 20
+MAX_REPLY, REPLY_GAP, KEEP_REPLIES = 200, 1.0, 20
+DEFAULT_REPLIES = ["✅ Yes", "❌ No", "🔁 Again?", "✋ Break", "💧 Water", "🤕 Hurt", "🏁 Done", "👍"]
 ROOM_TTL = 12 * 3600
 PING = 15
 
@@ -84,7 +90,8 @@ rooms = {}  # code -> dict(token, drills, drill, lines, interim, seq, subs:set(q
 
 def new_room(token=None):
     return {"token": token, "drills": [], "drill": "", "lines": [], "interim": "", "seq": 0,
-            "subs": set(), "log": collections.deque(maxlen=300), "polls": 0, "touched": time.time()}
+            "subs": set(), "log": collections.deque(maxlen=300), "polls": 0, "touched": time.time(),
+            "replies": [], "rlog": collections.deque(maxlen=KEEP_REPLIES), "rseq": 0, "rlast": 0.0}
 
 
 def watchers(r):
@@ -93,7 +100,7 @@ def watchers(r):
 
 def snapshot(r):
     return {"drills": r["drills"], "drill": r["drill"], "lines": r["lines"][-MAX_LINES:],
-            "interim": r["interim"], "seq": r["seq"], "live": r["token"] is not None}
+            "interim": r["interim"], "replies": r["replies"], "seq": r["seq"], "live": r["token"] is not None}
 
 
 def broadcast(r, msg):
@@ -130,7 +137,7 @@ class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *a):
-        if any(x in (self.path or "") for x in ("/events", "/pub", "/poll", "/lips")):
+        if any(x in (self.path or "") for x in ("/events", "/pub", "/poll", "/lips", "/reply", "/replies")):
             return  # too chatty
         sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % a))
 
@@ -157,6 +164,7 @@ class H(BaseHTTPRequestHandler):
         b = self.body()
         code, token = str(b.get("code") or "").upper(), str(b.get("token") or "")
         drills = clean_drills(b.get("drills"))
+        replies = clean_drills(b.get("replies"))
         with lock:
             if code and token and re.fullmatch(CODE_RE, code):
                 r = rooms.get(code)
@@ -168,6 +176,8 @@ class H(BaseHTTPRequestHandler):
                     r["token"] = token
                     if drills:
                         r["drills"] = drills
+                    if replies:
+                        r["replies"] = replies
                     r["touched"] = time.time()
                     broadcast(r, {"type": "state", "state": snapshot(r)})
                     return self.send_json({"code": code, "token": token, "state": snapshot(r)})
@@ -180,6 +190,7 @@ class H(BaseHTTPRequestHandler):
             token = secrets.token_urlsafe(18)
             r = rooms[code] = new_room(token)
             r["drills"] = drills
+            r["replies"] = replies
             return self.send_json({"code": code, "token": token, "state": snapshot(r)}, 201)
 
     def publish(self, code):
@@ -209,12 +220,58 @@ class H(BaseHTTPRequestHandler):
             elif t == "drills":
                 r["drills"] = clean_drills(b.get("drills"))
                 broadcast(r, {"type": "drills", "drills": r["drills"]})
+            elif t == "replies":
+                r["replies"] = clean_drills(b.get("replies"))
+                broadcast(r, {"type": "replies", "replies": r["replies"]})
             elif t == "clear":
                 r["lines"], r["interim"] = [], ""
                 broadcast(r, {"type": "clear"})
             else:
                 return self.send_json({"error": "bad type"}, 400)
             return self.send_json({"ok": True, "seq": r["seq"], "watchers": watchers(r)})
+
+    def reply(self, code):
+        """Watcher -> coach. No token (her phone has none): the room must be live, the text must be one of the
+        room's reply buttons, and a room accepts at most one reply per second."""
+        b = self.body()
+        text = b.get("text")
+        if not isinstance(text, str) or not text.strip() or len(text) > MAX_REPLY:
+            return self.send_json({"error": "bad reply"}, 400)
+        with lock:
+            r = rooms.get(code)
+            if r is None or r["token"] is None:
+                return self.send_json({"error": "no such room"}, 404)
+            if text not in (r["replies"] or DEFAULT_REPLIES):
+                return self.send_json({"error": "not one of the reply buttons"}, 400)
+            now = time.time()
+            if now - r["rlast"] < REPLY_GAP:
+                return self.send_json({"error": "too fast"}, 429)
+            r["rlast"] = r["touched"] = now
+            r["rseq"] += 1
+            r["rlog"].append({"seq": r["rseq"], "text": text, "t": int(now * 1000)})
+            changed.notify_all()
+            return self.send_json({"ok": True, "seq": r["rseq"]})
+
+    def replies(self, code):
+        """Coach long-poll: GET .../replies?token=T&after=SEQ (-1 = the recent ones). Needs the room token."""
+        qs = parse_qs(urlsplit(self.path).query)
+        try:
+            after = int(qs.get("after", ["-1"])[0])
+        except ValueError:
+            after = -1
+        end = time.time() + 25
+        with lock:
+            r = rooms.get(code)
+            if r is None or r["token"] is None or not secrets.compare_digest(qs.get("token", [""])[0], r["token"]):
+                return self.send_json({"error": "no such room or wrong token"}, 403)
+            if after > r["rseq"]:  # server restarted since: start over
+                after = -1
+            while r["rseq"] <= after and time.time() < end:
+                changed.wait(end - time.time())
+            r["touched"] = time.time()
+            now = int(time.time() * 1000)
+            out = [dict(m, age=now - m["t"]) for m in r["rlog"] if m["seq"] > after]
+            return self.send_json({"replies": out, "seq": r["rseq"]})
 
     def events(self, code):
         q = queue.Queue(maxsize=500)
@@ -333,12 +390,16 @@ class H(BaseHTTPRequestHandler):
         try:
             if p == "/api/room" and method == "POST":
                 return self.create()
-            m = re.fullmatch(r"/api/room/(%s)(/pub|/events|/poll|/lips)?" % CODE_RE, p, re.I)
+            m = re.fullmatch(r"/api/room/(%s)(/pub|/events|/poll|/lips|/reply|/replies)?" % CODE_RE, p, re.I)
             if not m:
                 return self.send_json({"error": "not found"}, 404)
             code, sub = m.group(1).upper(), m.group(2)
             if sub == "/pub" and method == "POST":
                 return self.publish(code)
+            if sub == "/reply" and method == "POST":
+                return self.reply(code)
+            if sub == "/replies" and method == "GET":
+                return self.replies(code)
             if sub == "/events" and method == "GET":
                 return self.events(code)
             if sub == "/lips" and method == "POST":

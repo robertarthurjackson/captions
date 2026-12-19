@@ -24,4 +24,5 @@ grep -q 'mqtt_relay.js' "$OUT/index.html" || { echo "failed to inject mqtt scrip
 sed -i -e 's#"start_url": "./"#"start_url": "/captions/"#' -e 's#"scope": "./"#"scope": "/captions/"#' "$OUT/manifest.webmanifest"
 
 # the self-hosted lip-reading and relay code are not part of the static build
+touch "$OUT/.nojekyll"
 echo "built $OUT ($(find "$OUT" -type f | wc -l) files)"

@@ -16,6 +16,8 @@ async function page(hash, opts = {}) {
       w.AbortController = AbortController;
       w.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() {} });
       w.confirm = () => true;
+      for (const k in (opts.ls || {})) w.localStorage.setItem(k, opts.ls[k]);
+      w.__vib = []; Object.defineProperty(w.navigator, "vibrate", { value: (p) => { w.__vib.push(p); return true; } });
       if (opts.camera) {
         // fake camera + recorder: every "recording" is a real GRID clip of a man saying "... blue ..."
         const clip = require("fs").readFileSync(opts.camera);
@@ -101,11 +103,56 @@ const check = (cond, what) => { console.log((cond ? "PASS " : "FAIL ") + what); 
     check(drillTxt() === "blue", "lips: drill from lip reading reaches her phone: " + drillTxt());
   }
 
+  // ---- her reply buttons ----
+  const $$ = (w, sel) => [...w.document.querySelectorAll(sel)];
+  const rbtn = (t) => $$(her, "#rp-grid .rb").find((b) => b.dataset.reply === t);
+  const ev = (w, el, type) => el.dispatchEvent(new w.Event(type, { cancelable: true, bubbles: true }));
+  check($$(her, "#rp-grid .rb").length === 8 && !her.document.getElementById("reply-panel").hidden, "her screen shows 8 reply buttons by default");
+  check(her.document.getElementById("v-screen").classList.contains("rp-open"), "caption area makes room for the buttons (rp-open)");
+  ev(her, rbtn("✅ Yes"), "pointerdown"); await sleep(150); ev(her, rbtn("✅ Yes"), "pointerup"); await sleep(700);
+  check(coach.__vib.length === 0 && coach.document.getElementById("reply-overlay").hidden, "a quick bump sends nothing");
+  check(rbtn("✅ Yes").querySelector(".fill").style.transform === "scaleX(0)", "the fill resets when released early");
+  ev(her, rbtn("✅ Yes"), "pointerdown"); await sleep(200);
+  check(rbtn("✅ Yes").classList.contains("holding") && rbtn("✅ Yes").querySelector(".fill").style.transform === "scaleX(1)", "holding shows the fill");
+  await sleep(600);
+  check(/Sent ✓/.test(her.document.getElementById("rp-status").textContent) && rbtn("✅ Yes").classList.contains("sent"), "her screen says Sent ✓: " + her.document.getElementById("rp-status").textContent);
+  ev(her, rbtn("✅ Yes"), "pointerup");
+  await sleep(1500);
+  const ov = coach.document.getElementById("reply-overlay");
+  check(!ov.hidden && coach.document.getElementById("ro-text").textContent === "✅ Yes" && /\d/.test(coach.document.getElementById("ro-time").textContent), "coach sees the reply big with the time: " + coach.document.getElementById("ro-time").textContent);
+  check(coach.__vib.length === 1, "coach phone vibrated");
+  check(/Yes/.test(coach.document.getElementById("replies-recent").textContent), "coach recent-replies list has it");
+  ov.dispatchEvent(new coach.Event("click", { bubbles: true }));
+  check(ov.hidden, "tap dismisses the banner");
+  // coach edits the list: it reaches her phone, and a reply from the new list works
+  coach.document.getElementById("edit-replies").click();
+  coach.document.getElementById("reply-text").value = "🍎 Snack\n✅ Yes\n❌ No";
+  coach.document.getElementById("save-replies").click();
+  await sleep(1500);
+  check($$(her, "#rp-grid .rb").length === 3 && !!rbtn("🍎 Snack"), "edited reply list reaches her phone (3 buttons)");
+  ev(her, rbtn("🍎 Snack"), "pointerdown"); await sleep(750); ev(her, rbtn("🍎 Snack"), "pointerup");
+  await sleep(1500);
+  check(!ov.hidden && coach.document.getElementById("ro-text").textContent === "🍎 Snack" && /Snack/.test(coach.document.getElementById("replies-recent").textContent), "reply from the edited list arrives");
+  ov.dispatchEvent(new coach.Event("click", { bubbles: true }));
+  her.document.getElementById("rp-toggle").click();
+  check(her.document.getElementById("reply-panel").hidden && !her.document.getElementById("v-screen").classList.contains("rp-open"), "toggle collapses the buttons");
+  her.document.getElementById("rp-toggle").click();
+  check(!her.document.getElementById("reply-panel").hidden, "toggle expands them again");
+  // a coach phone that reloads gets the latest reply back from the server
+  const coach2 = await page("#/speak", { speech: true, ls: { "cap.room": coach.localStorage.getItem("cap.room") } });
+  await sleep(1500);
+  check(coach2.document.getElementById("room-code").textContent === code && coach2.document.getElementById("ro-text").textContent === "🍎 Snack", "reloaded coach phone still gets the latest reply");
+
   const solo = await page("#/solo", { speech: true });
   await sleep(200);
   say(solo, "time for shooting", true);
   await sleep(100);
   check(solo.document.querySelector("#screen .drill .name").textContent === "shooting", "solo mode detects drill locally");
+  check(solo.document.getElementById("reply-panel").hidden, "solo: reply buttons start collapsed");
+  solo.document.getElementById("rp-toggle").click();
+  const sb = [...solo.document.querySelectorAll("#rp-grid .rb")].find((b) => b.dataset.reply === "👍");
+  sb.dispatchEvent(new solo.Event("pointerdown", { cancelable: true })); await sleep(700);
+  check(!solo.document.getElementById("reply-overlay").hidden && solo.document.getElementById("ro-text").textContent === "👍" && solo.__vib.length === 1, "solo: reply banner and vibration on the same phone");
 
   check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
   process.exit(process.exitCode || 0);

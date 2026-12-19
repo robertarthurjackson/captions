@@ -24,7 +24,10 @@ async function scenario(name, urls) {
   const secret = R.genSecret();
   check(R.normSecret(R.fmtSecret(secret).toLowerCase()) === secret, "typed code round-trips (dashes, lower case)");
   let coachUp = 0;
-  const coach = new R.Coach({ secret, urls, mqtt, mqttOpts: NATIVE, drills: ["passing", "water break"], onNet: (u) => { coachUp = u; } });
+  const REPLIES = ["✅ Yes", "💧 Water", "🤕 Hurt"];
+  const rcv = [];   // replies the coach received
+  const mkCoach = (initial) => new R.Coach({ secret, urls, mqtt, mqttOpts: NATIVE, drills: ["passing", "water break"], replies: REPLIES, initial, onReply: (m) => rcv.push(m), onNet: (u) => { coachUp = u; } });
+  let coach = mkCoach();
   const early = watcher(secret, urls);
   check(await until(() => coachUp >= 1 && early.up >= 1, 20000, "connections"), "coach and watcher connected to the broker(s)");
   await sleep(1000);
@@ -64,6 +67,44 @@ async function scenario(name, urls) {
   const gotRet = await until(() => ret.state, 6000, "retained-only state");
   console.log("INFO retained message delivery without hello on " + urls.join(", ") + ": " + (gotRet ? "yes" : "no (the hello catch-up covers it)"));
   ret.w.stop();
+
+  // ---- her replies: watcher -> coach on the reply topic (encrypted, never retained) ----
+  check(late.state && JSON.stringify(late.state.replies) === JSON.stringify(REPLIES), "reply list travels with the state");
+  check(await early.w.sendReply("✅ Yes"), "watcher publishes a reply");
+  check(await until(() => rcv.length >= 1, 15000, "reply"), "coach receives her reply");
+  await sleep(2500);
+  check(rcv.length === 1 && rcv[0].text === "✅ Yes", "one reply, duplicates from the second broker dropped (" + rcv.length + ")");
+  check(await until(() => early.w.pendingReply === null, 10000, "ack"), "watcher sees the coach's ack (rid in state)");
+  await sleep(1000);
+  await early.w.sendReply("rm -rf everything");
+  await sleep(2500);
+  check(rcv.length === 1, "a reply that is not on the coach's list is ignored");
+
+  // retained check: nothing about the reply topic is kept on the broker
+  const lateR = watcher(secret, urls, true); const rr = [];
+  const rawSub = mqtt.connect(urls[0], { clientId: "cap_r" + Math.random().toString(36).slice(2, 8), timerVariant: "native" });
+  await new Promise((r) => rawSub.on("connect", r));
+  const d0 = await R.derive(secret);
+  rawSub.subscribe(d0.topic + "/r"); rawSub.on("message", (t, p) => rr.push(p.toString()));
+  await sleep(2500);
+  check(rr.length === 0, "reply topic has no retained message for a late subscriber");
+  await sleep(1100);
+  check(await early.w.sendReply("💧 Water"), "second reply");
+  await until(() => rcv.length >= 2, 15000, "2nd reply");
+  await sleep(2000);
+  check(rr.length >= 1 && rr.every((x) => !/Water|Yes/.test(x)), "reply on the wire is ciphertext (" + rr.length + " packet(s))");
+  rawSub.end(true); lateR.w.stop();
+
+  // coach phone briefly gone: reply sent while it is away is re-sent when the coach comes back
+  const rid = coach.st.rid; coach.stop(false); await sleep(1500);
+  await sleep(1100);
+  check(await early.w.sendReply("🤕 Hurt"), "watcher sends while the coach is away");
+  await sleep(1500);
+  const n0 = rcv.length;
+  coach = mkCoach({ lines: ["Good morning team", "Water break in five"], drill: "water break", rid });
+  check(await until(() => rcv.length > n0 && rcv[rcv.length - 1].text === "🤕 Hurt", 25000, "re-delivery"), "the latest reply arrives after the coach reconnects: " + JSON.stringify(rcv.slice(-1)));
+  await sleep(2500);
+  check(rcv.filter((m) => m.text === "🤕 Hurt").length === 1, "and only once");
 
   // a wrong secret cannot read anything
   const evil = watcher(R.genSecret(), urls);
