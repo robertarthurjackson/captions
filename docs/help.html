@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>How to use - Live captions</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+<script src="config.js"></script>
+<script>if (window.CAPTIONS && window.CAPTIONS.static) document.documentElement.classList.add("static");</script>
+<style>
+  .only-static { display: none; }
+  html.static .only-static { display: revert; }
+  html.static .only-self { display: none; }
+  body { height: auto; font-size: 1.25rem; line-height: 1.5; }
+  .help { max-width: 40rem; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px 48px; }
+  .help h1 { font-size: 2.4rem; }
+  .help h2 { font-size: 1.7rem; color: #ffd400; margin: 1.8em 0 0.4em; border-top: 2px solid #444; padding-top: 0.8em; }
+  .help ol, .help ul { padding-left: 1.4em; margin: 0.4em 0; }
+  .help li { margin: 0.5em 0; }
+  .help b { color: #fff; }
+  .help .btn { background: #ffd400; color: #000; padding: 0 0.35em; border-radius: 6px; font-weight: 700; white-space: nowrap; }
+  .help .tip { background: #1a1a1a; border-left: 6px solid #ffd400; padding: 10px 14px; border-radius: 8px; margin: 0.8em 0; }
+  .help code { background: #222; padding: 0 0.3em; border-radius: 4px; }
+  .help a { color: #ffd400; }
+  .help a.big { color: #000; text-decoration: none; }
+  .toc a { display: block; padding: 6px 0; font-size: 1.2rem; }
+</style>
+</head>
+<body>
+<main class="help">
+  <a class="back" href="./">‹ Back to the app</a>
+  <h1>❓ How to use</h1>
+
+  <nav class="toc">
+    <a href="#what">1. What this app does</a>
+    <a href="#before">2. Before practice</a>
+    <a href="#coach">3. Coach phone</a>
+    <a href="#her">4. Her phone</a>
+    <a href="#during">5. During practice</a>
+    <a href="#drills">6. Changing the drill list</a>
+    <a href="#solo">7. Solo mode (one phone)</a>
+    <a href="#lips">8. Lip reading</a>
+    <a href="#trouble">9. Something is wrong</a>
+    <a href="#tips">10. Tips</a>
+  </nav>
+
+  <h2 id="what">1. What this app does</h2>
+  <p>It turns the coach's voice into big words on her phone, as you speak. When you say the name of a drill, a big yellow banner shows it, and it stays there until you name the next drill.</p>
+  <p class="tip only-static">This is the <b>web version</b> at robroth.ca/captions. It needs only an internet connection (wifi or mobile data) on both phones. The words travel <b>scrambled (end-to-end encrypted)</b> through a free public relay, so the relay cannot read them. Only the QR code or the 16-character code unlocks them, so don't post that publicly.</p>
+
+  <h2 id="before">2. Before practice</h2>
+  <ol>
+    <li>Put her phone on the wheelchair, where she can see it easily.</li>
+    <li>Open the app on her phone and add it to the home screen, so it opens full screen:
+      <ul>
+        <li><b>Android:</b> use <b>Chrome</b>. Tap the three dots, then <b>Add to Home screen</b> (or <b>Install app</b>).</li>
+        <li><b>iPhone:</b> use <b>Safari</b>. Tap the Share button, then <b>Add to Home Screen</b>.</li>
+      </ul>
+    </li>
+    <li>Coaches: use Chrome on Android or Safari on iPhone too. Other browsers may not hear you.</li>
+  </ol>
+
+  <h2 id="coach">3. Coach phone</h2>
+  <ol>
+    <li>Open the app and tap <span class="btn">🎤 Speak (coach)</span>.</li>
+    <li>Tap <span class="btn">🎤 Start listening</span>.</li>
+    <li>Your phone asks to use the microphone. Tap <b>Allow</b>. The button turns red and says <b>Stop listening</b>.</li>
+    <li class="only-self">Show her the code. Either tap <span class="btn">QR</span> and let her scan the square code, or tell her the 4-letter <b>Code</b> at the top of your screen.</li>
+    <li class="only-static">Show her the code. The best way: tap <span class="btn">QR</span> and let her scan the square code with her phone's camera. Or tap <span class="btn">Copy link</span> and send her the link in a text message. Or read her the 16-character <b>Code</b> at the top of your screen (4 groups of 4, for example <code>7K3Q-M9XB-2D4F-HT8W</code>).</li>
+  </ol>
+
+  <h2 id="her">4. Her phone</h2>
+  <ol>
+    <li>Open the app and tap <span class="btn">👀 Watch (her phone)</span>.</li>
+    <li class="only-self">Type the code and tap <span class="btn">Open</span>. Or point the camera at the coach's QR code and open the link it shows.</li>
+    <li class="only-static">Point the phone's camera at the coach's QR code and open the link it shows. That joins straight away, with nothing to type. If you can't scan, tap <span class="btn">Open</span> after typing the 16-character code (capital letters or small, dashes optional).</li>
+    <li>Words appear as soon as the coach talks. The screen stays on.</li>
+    <li class="only-static">Add the page to the home screen <i>after</i> opening the link. If the home screen icon opens the first page instead of the room, tap <span class="btn">Watch</span>: it remembers the last room and the code is filled in for you.</li>
+  </ol>
+
+  <h2 id="during">5. During practice</h2>
+  <ul>
+    <li><b>Just talk.</b> Your words show on her screen.</li>
+    <li><b>Say a drill name</b>, like "passing" or "water break". The yellow banner changes by itself.</li>
+    <li><b>Tap a drill button</b> on your screen to change the banner by hand. Tap <span class="btn">No drill</span> to remove the banner.</li>
+    <li><b>Type a message</b> in the box that says "Or type a message…" and tap <span class="btn">Send</span>. Good for a quick note in a loud gym.</li>
+    <li>Tap <span class="btn">Clear text</span> to wipe the words from her screen.</li>
+    <li>On her phone, tap <span class="btn">A−</span> for smaller words and <span class="btn">A+</span> for bigger words. The phone remembers her choice.</li>
+    <li>The small screen at the bottom of your phone, under "What she sees:", shows what she sees.</li>
+  </ul>
+
+  <h2 id="drills">6. Changing the drill list</h2>
+  <ol>
+    <li>On the Speak screen, tap <span class="btn">Edit drills</span>.</li>
+    <li>Write <b>one drill on each line</b>.</li>
+    <li>To make other words trigger the same drill, put them after a slash. Example:
+      <p class="tip"><code>water break / water / drink</code><br>Now saying "water break", "water" or "drink" shows WATER BREAK.</p>
+    </li>
+    <li>Tap <span class="btn">Save</span>. Tap <span class="btn">Defaults</span> to get the original list back (then Save).</li>
+  </ol>
+  <p>The list lives on the coach phone you edited it on.</p>
+
+  <h2 id="solo">7. Solo mode (one phone)</h2>
+  <p>Use this when you only have one phone, for example when talking to her one on one.</p>
+  <ol>
+    <li>Tap <span class="btn">📱 Solo</span> on the home screen.</li>
+    <li>Tap the <span class="btn">🎤</span> button at the bottom and allow the microphone.</li>
+    <li>Hold the phone where she can read it. It listens and shows the words on the same screen.</li>
+  </ol>
+
+  <h2 id="lips">8. Lip reading</h2>
+  <p class="tip only-static"><b>Not in this version.</b> Lip reading needs a computer at the club to read the video, so it is only on the <b>self-hosted version</b>. This web version has no lip reading button. Use the microphone, a lapel mic, or the typing box instead.</p>
+  <div class="only-self">
+  <p>On the Speak screen, open <span class="btn">👄 Lip reading</span>. Use it when the gym is too loud for the microphone.</p>
+  <ol>
+    <li>Hold the phone about an arm's length away, facing your face, with good light on you.</li>
+    <li><b>Press and hold</b> <span class="btn">👄 Hold &amp; say a drill</span>, say the drill name, then let go. The app reads your lips and changes the banner.</li>
+  </ol>
+  <p class="tip"><b>Careful:</b> lip reading is good for drill names only. Whole sentences are often wrong, so they are not sent to her screen unless you tick the box "also send lip-read sentences to her screen". Leave it unticked unless you really need it.</p>
+  </div>
+
+  <h2 id="trouble">9. Something is wrong</h2>
+  <ul>
+    <li><b>No words appear.</b>
+      <ul>
+        <li>Is the button on the coach phone red and saying <b>Stop listening</b>? If it says <b>Start listening</b>, tap it.</li>
+        <li>Did you tap <b>Allow</b> for the microphone? If not, go to the phone's or browser's settings and allow the microphone for this site.</li>
+        <li>The address must start with <b>https://</b>. The microphone does not work on an address that doesn't.</li>
+        <li>Keep the coach phone's <b>screen on</b> and the app <b>open on top</b>. If the screen turns off, or you switch to another app, it stops listening. Turn the screen back on, open the app, and check the button.</li>
+      </ul>
+    </li>
+    <li><b>Her screen is stuck.</b> Pull down on the screen to refresh. If that doesn't help, tap ‹ to go back, tap <b>Watch</b>, and type the code again.</li>
+    <li class="only-self"><b>The code changed.</b> Tapping <span class="btn">New code</span> makes a new code. Give her the new one. If it changed by itself, show her the QR code again or tell her the new 4-letter code.</li>
+    <li class="only-static"><b>The code changed.</b> Tapping <span class="btn">New code</span> makes a new code, and the old QR code stops working. Give her the new QR code. The code stays the same otherwise, even if you close and reopen the app, as long as you use the same phone and browser.</li>
+    <li class="only-static"><b>Her screen says "Connecting…" or "waiting for the coach".</b> Both phones need internet. Her phone connects to a free public relay; if one relay is down the app uses the other. "waiting for the coach" means her phone is connected, but the coach phone is not sending: check that the coach app is open on the Speak screen. Words missed while her phone was off come back by themselves when it reconnects (the last few lines and the drill).</li>
+  </ul>
+
+  <h2 id="tips">10. Tips</h2>
+  <ul>
+    <li>Hold the phone close to your mouth and face it while you talk.</li>
+    <li>A <b>lapel mic</b> or <b>Bluetooth mic</b> helps a lot in a loud gym. It is the best thing you can add.</li>
+    <li>Talk in short, clear sentences and pause between them.</li>
+    <li class="only-static">The free public relay has <b>no guarantee</b> of always being up, and it can be slower on a busy day. Before an important game, open both phones a few minutes early and test with a few words. The self-hosted version at the club doesn't depend on it.</li>
+  </ul>
+
+  <a class="big" href="./" style="margin-top:2em">‹ Back to the app</a>
+</main>
+</body>
+</html>

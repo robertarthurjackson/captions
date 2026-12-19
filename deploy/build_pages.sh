@@ -1,21 +1,11 @@
 #!/bin/sh
-# Build the static GitHub Pages flavour of the captions PWA into <pages repo>/captions/.
-#   https://robroth.ca/captions/  (repo robertarthurjackson/robertarthurjackson.github.io, CNAME robroth.ca)
-# Only the captions/ folder is touched; nothing in the pages repo root.
-# Usage: sh deploy/build_pages.sh        (then commit + push in the pages repo)
-#        PAGES_DIR=/other/clone sh deploy/build_pages.sh
+# Build the static GitHub Pages flavour of the captions PWA into docs/.
+#   https://robroth.ca/captions/  (repo robertarthurjackson/captions, Pages from main /docs;
+#   robroth.ca is the account's custom domain, so project pages appear under /captions/)
+# Usage: sh deploy/build_pages.sh   then commit docs/ and push
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-PAGES=${PAGES_DIR:-$HOME/projects/robroth-site-pages}
-REPO=${PAGES_REPO:-https://github.com/robertarthurjackson/robertarthurjackson.github.io.git}
-
-if [ ! -d "$PAGES/.git" ]; then
-  git clone "$REPO" "$PAGES"
-else
-  git -C "$PAGES" pull --ff-only
-fi
-
-OUT="$PAGES/captions"
+OUT=${OUT_DIR:-$HERE/docs}
 rm -rf "$OUT"
 mkdir -p "$OUT"
 cp -r "$HERE/site/." "$OUT/"
