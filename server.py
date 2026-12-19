@@ -367,7 +367,9 @@ class H(BaseHTTPRequestHandler):
             return
         if p == "/":
             p = "/index.html"
-        f = os.path.realpath(os.path.join(ROOT, p.lstrip("/")))
+        elif p.rstrip("/") == "/help":
+            p = "/help.html"
+        f =os.path.realpath(os.path.join(ROOT, p.lstrip("/")))
         if not f.startswith(ROOT + os.sep) or not os.path.isfile(f):
             b = b"not found"
             self.send_response(404)
