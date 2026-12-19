@@ -35,7 +35,7 @@ shows the captions.
   e.g. `water break / water / drink`. The drill names go to her phone with the room. A change
   flashes the banner (visual only, no sound).
 - PWA: manifest, icons, and a network-first service worker that never caches `/api`.
-- Dependencies: Python stdlib only. The QR encoder (Kazuhiko Arase, MIT) is vendored in
+- Dependencies: Python stdlib only for the app (lip reading has its own venv, see below). The QR encoder (Kazuhiko Arase, MIT) is vendored in
   `site/vendor/qr.js` and built by `tools_bundle_qr.js`. No CDN.
 
 Mic note: browsers only allow the microphone over **HTTPS** (or localhost). Speak and Solo need
@@ -80,7 +80,36 @@ secret token, which only the coach's phone has. Rooms are capped at 300.
 - `NODE_PATH=<jsdom>/node_modules node tests/dom_test.js [base]`: the whole UI in jsdom with a
   fake SpeechRecognition (coach → her phone, drills, auto-restart, typed text, font size, Solo).
 
+## Lip reading (v2, coach phone camera)
+
+On the coach's Speak screen, open **👄 Lip reading**. Hold the phone at arm's length, facing you,
+with your face lit.
+
+- **Hold & say a drill:** press and hold, say the drill name, then release. The server reads your
+  lips and picks the drill from your drill list. This is the reliable part, and it works when the gym
+  is too loud for the mic.
+- **Continuous lips:** sends back-to-back 4 s clips. It changes the drill only when a drill name is
+  clearly seen. Whole sentences go to her screen only if you tick the box (marked 👄), because they
+  are often wrong.
+
+Measured on this server (CPU only, 3 threads; details in `lipread/README.md`):
+
+- Free sentences: **40.5% word error** on 40 LRS3 (TED) test clips, and **40.7%** on 52 raw
+  GRID videos through our full pipeline.
+- Drill-style closed vocabulary: **50/52 (96%)** for colour words and **45/52 (87%)** for command
+  words, on the same GRID videos.
+- Speed: about **1.1–2 s for a 3 s clip**. The worker uses about 0.6–1.1 GB RAM and stops after
+  10 idle minutes.
+- All of this is on frontal, well-lit studio video. A moving coach, side angles, a mask, a beard
+  or poor gym light will do worse. Not yet tried in a real gym.
+- Setup: `lipread/setup.sh` (venv + models, ~210 MB, gitignored). The server says
+  "not installed" if the setup is missing.
+- Licence: Auto-AVSR code is Apache-2.0. The model weights (trained on LRS3/TED) are for
+  **research and non-commercial use only**. That fits volunteer coaching, but don't sell this.
+
 ## Later (not built)
 
-- Lip-reading or a camera-based option could be a later step. It is deliberately not in v1.
+- A lapel or Bluetooth mic on the coach is still the biggest win for loud gyms, because speech
+  recognition beats lip reading by a wide margin.
+- Audio-visual fusion (mic + lips in one model) would help in noise, but needs the AV model (~1 GB).
 - Server-side speech-to-text (e.g. Whisper) for phones whose browser lacks Web Speech.

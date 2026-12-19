@@ -1,2 +1,8 @@
 __pycache__/
 logs/
+lipread/.venv/
+lipread/models/*.onnx
+lipread/models/*.model
+lipread/data/
+lipread/models/tokens.json
+lipread/models/README.md

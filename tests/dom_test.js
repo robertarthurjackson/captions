@@ -16,6 +16,17 @@ async function page(hash, opts = {}) {
       w.AbortController = AbortController;
       w.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() {} });
       w.confirm = () => true;
+      if (opts.camera) {
+        // fake camera + recorder: every "recording" is a real GRID clip of a man saying "... blue ..."
+        const clip = require("fs").readFileSync(opts.camera);
+        const f0 = w.fetch;
+        w.fetch = (u, o) => { if (o && o.body && o.body.constructor && o.body.constructor.name === "Blob") o = Object.assign({}, o, { body: clip }); return f0(u, o); };
+        w.localStorage.setItem("cap.drills", JSON.stringify(["passing / pass", "dribbling", "shooting / shoot", "water break / water", "blue", "green", "red", "white"]));
+        Object.defineProperty(w.navigator, "mediaDevices", { value: { getUserMedia: async () => ({ active: true, getTracks: () => [] }) } });
+        w.HTMLMediaElement.prototype.play = () => Promise.resolve();
+        w.MediaRecorder = class { constructor() { this.state = "inactive"; this.mimeType = "video/mp4"; } static isTypeSupported(m) { return m === "video/mp4"; }
+          start() { this.state = "recording"; } stop() { this.state = "inactive"; this.ondataavailable({ data: new w.Blob(["x".repeat(3000)], { type: "video/mp4" }) }); this.onstop(); } };
+      }
       if (opts.speech) {
         w.__recs = [];
         w.webkitSpeechRecognition = class { constructor() { w.__recs.push(this); } start() { setTimeout(() => this.onstart && this.onstart(), 5); } abort() { setTimeout(() => this.onend && this.onend(), 5); } stop() { this.abort(); } };
@@ -34,7 +45,7 @@ const say = (w, text, final) => {
 const check = (cond, what) => { console.log((cond ? "PASS " : "FAIL ") + what); if (!cond) process.exitCode = 1; };
 
 (async () => {
-  const coach = await page("#/speak", { speech: true });
+  const coach = await page("#/speak", { speech: true, camera: process.env.CLIP });
   await sleep(500);
   const code = coach.document.getElementById("room-code").textContent;
   check(/^[A-Z2-9]{4}$/.test(code), "coach page made room " + code);
@@ -77,6 +88,18 @@ const check = (cond, what) => { console.log((cond ? "PASS " : "FAIL ") + what); 
   const fs0 = her.getComputedStyle(her.document.getElementById("screen")).getPropertyValue("--fs");
   her.document.getElementById("font-up").click();
   check(her.localStorage.getItem("cap.fs") && her.document.getElementById("screen").style.getPropertyValue("--fs") !== fs0, "font + works and is remembered (" + her.localStorage.getItem("cap.fs") + "px)");
+
+  if (process.env.CLIP) {
+    const hold = coach.document.getElementById("lips-hold");
+    hold.dispatchEvent(new coach.Event("pointerdown", { cancelable: true }));
+    await sleep(400);
+    check(hold.classList.contains("on"), "lips: hold button records");
+    hold.dispatchEvent(new coach.Event("pointerup", { cancelable: true }));
+    for (let i = 0; i < 40 && !/drill: blue/.test(coach.document.getElementById("lips-msg").textContent); i++) await sleep(250);
+    check(/drill: blue/.test(coach.document.getElementById("lips-msg").textContent), "lips: server read the clip -> " + coach.document.getElementById("lips-msg").textContent);
+    await sleep(1200);
+    check(drillTxt() === "blue", "lips: drill from lip reading reaches her phone: " + drillTxt());
+  }
 
   const solo = await page("#/solo", { speech: true });
   await sleep(200);

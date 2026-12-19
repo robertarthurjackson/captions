@@ -65,3 +65,11 @@ textarea { width: 100%; font-size: 1.1rem; background: #111; color: #fff; border
 .hbtn.on { background: #ff4136; }
 .status { flex: 1; color: #aaa; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status.bad { color: #ff7b72; }
+
+/* lip reading */
+.lips { margin: 10px 0; padding: 10px; border: 1px solid #444; border-radius: 12px; }
+.lips summary { font-size: 1.2rem; font-weight: 700; cursor: pointer; }
+.lips video { width: 160px; height: 120px; object-fit: cover; transform: scaleX(-1); border-radius: 10px; background: #111; display: block; margin: 8px 0; }
+.lipsbtn { background: #00e5ff; color: #000; margin-top: 6px; user-select: none; -webkit-user-select: none; touch-action: none; }
+.lipsbtn.on { background: #ff4136; color: #fff; }
+#lips-msg { color: #9fe; }

@@ -21,7 +21,7 @@ StandardError=append:/home/household/logs/captions.err.log
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-# server keeps rooms in memory; it writes only logs
+# server keeps rooms in memory; it writes only logs (lip clips go to the private /tmp)
 ReadWritePaths=/home/household/logs
 ProtectKernelTunables=true
 ProtectKernelModules=true
@@ -37,8 +37,9 @@ InaccessiblePaths=/var/run/docker.sock /home/umbrel/umbrel/app-data
 IPAddressDeny=any
 IPAddressAllow=localhost 192.168.1.0/24 100.64.0.0/10
 
-MemoryMax=128M
-CPUQuota=50%
+# lip-reading worker (lipread/worker.py) holds a ~200 MB int8 model, ~0.7-1.1 GB RSS while in use, stopped after 10 idle min
+MemoryMax=1536M
+CPUQuota=300%
 TasksMax=128
 
 [Install]

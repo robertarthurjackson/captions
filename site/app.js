@@ -331,11 +331,80 @@ function Speak() {
     $("type-text").value = ""; detect(t, true); preview.final(t); send({ type: "final", text: t });
   };
 
+  const lipsCtl = Lips({ room: () => room, drills: drillList, setDrill, sendText: (t) => { preview.final(t); send({ type: "final", text: t }); } });
+
   drawDrills();
   $("qr-box").hidden = !!LS.get("qrSeen", false); LS.set("qrSeen", true);
   claim().then(() => {}).catch(() => net(false));
   Wake.on();
-  return { leave() { alive = false; L.stop(); Wake.off(); } };
+  return { leave() { alive = false; L.stop(); lipsCtl.stop(); Wake.off(); } };
+}
+
+/* ---- Lip reading (coach phone camera -> server -> text/drill) ----
+   Hold button: record while held (max 5 s), server picks the drill (closed vocabulary).
+   Continuous: back-to-back 4 s clips; drills only when clearly seen; sentences only if the box is ticked. */
+function Lips(o) {
+  let stream = null, cont = false, holdRec = null, inflight = 0;
+  const msg = (t) => { $("lips-msg").textContent = t; };
+  $("lips-text").checked = LS.get("lipsText", false);
+  $("lips-text").onchange = () => LS.set("lipsText", $("lips-text").checked);
+  const mime = () => ["video/webm;codecs=vp8", "video/webm", "video/mp4"].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || "";
+  async function cam() {
+    if (stream && stream.active) return stream;
+    if (!navigator.mediaDevices || !window.MediaRecorder) throw new Error("This browser cannot record video.");
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30, min: 20 } } });
+    const v = $("lips-cam"); v.srcObject = stream; v.hidden = false; v.play && v.play().catch(() => {});
+    return stream;
+  }
+  function record(ms) {  // resolves with a Blob; .stop() ends early
+    const rec = new MediaRecorder(stream, mime() ? { mimeType: mime(), videoBitsPerSecond: 1500000 } : undefined);
+    const parts = [];
+    const p = new Promise((res) => { rec.ondataavailable = (e) => e.data && e.data.size && parts.push(e.data); rec.onstop = () => res(new Blob(parts, { type: rec.mimeType || "video/webm" })); });
+    rec.start(); const t = setTimeout(() => rec.state !== "inactive" && rec.stop(), ms);
+    p.stop = () => { clearTimeout(t); if (rec.state !== "inactive") rec.stop(); };
+    return p;
+  }
+  async function upload(blob, mode) {
+    const room = o.room(); if (!room || blob.size < 2000) return;
+    if (inflight >= 2 && mode !== "drill") return; // phone is ahead of the server: skip
+    inflight++;
+    try {
+      const r = await fetch("/api/room/" + room.code + "/lips?mode=" + mode + "&token=" + encodeURIComponent(room.token),
+        { method: "POST", body: blob, headers: { "Content-Type": blob.type || "video/webm", "X-Drills": encodeURIComponent(JSON.stringify(o.drills())) } });
+      const d = await r.json().catch(() => ({}));
+      if (d.busy) return;
+      if (!r.ok || d.error) { msg("Lips: " + (d.error || "error " + r.status)); return; }
+      if (d.face < 0.5) { msg("Lips: can't see your face clearly (" + Math.round(d.face * 100) + "% of frames)"); return; }
+      const top = (d.spot || [])[0];
+      msg("Lips read: \u201c" + (d.text || "…").toLowerCase() + "\u201d" + (d.drill ? "  →  drill: " + d.drill : top && mode === "drill" ? "  (no drill sure; best guess " + top[1] + ")" : "") + "  [" + d.total + " s]");
+      if (d.drill) o.setDrill(d.drill);
+      if ($("lips-text").checked && d.text && mode === "free") o.sendText("👄 " + d.text.toLowerCase());
+    } catch (e) { msg("Lips: network error"); } finally { inflight--; }
+  }
+  // hold to say a drill
+  const hold = $("lips-hold");
+  const down = async (e) => {
+    e.preventDefault(); if (holdRec) return;
+    try { await cam(); } catch (err) { msg(err.message || "Camera blocked: allow the camera for this site."); return; }
+    hold.classList.add("on"); hold.textContent = "👄 Recording… release when done";
+    holdRec = record(5000);
+    const blob = await holdRec; holdRec = null;
+    hold.classList.remove("on"); hold.textContent = "👄 Hold & say a drill"; msg("Lips: reading…");
+    upload(blob, "drill");
+  };
+  const up = (e) => { e.preventDefault(); if (holdRec) holdRec.stop(); };
+  hold.addEventListener("pointerdown", down); hold.addEventListener("pointerup", up);
+  hold.addEventListener("pointercancel", up); hold.addEventListener("pointerleave", up);
+  hold.addEventListener("contextmenu", (e) => e.preventDefault());
+  // continuous
+  const cbtn = $("lips-cont");
+  cbtn.onclick = async () => {
+    if (cont) { cont = false; cbtn.textContent = "Continuous lips: off"; return; }
+    try { await cam(); } catch (err) { msg(err.message || "Camera blocked: allow the camera for this site."); return; }
+    cont = true; cbtn.textContent = "Continuous lips: ON"; Wake.on();
+    while (cont) { const b = await record(4000); if (!cont) break; upload(b, "free"); }
+  };
+  return { stop() { cont = false; if (holdRec) holdRec.stop(); if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; } };
 }
 
 function drawQR(canvas, text) {

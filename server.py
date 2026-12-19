@@ -13,10 +13,12 @@ API
   GET  /api/room/<CODE>/events    SSE: "state" snapshot on connect, then "msg" events,
                                   ": ping" comments every 15 s. Waits if the room is unknown.
   GET  /api/room/<CODE>/poll?after=SEQ  long-poll fallback: {state} or {msgs, seq}, waits up to 25 s
+  POST /api/room/<CODE>/lips?token=T&mode=drill|free   body: short video clip -> lip-read text + drill
   GET  /w/<CODE>                  302 -> /#/watch/<CODE>   (the QR / short link)
 Rooms live in memory and expire after 12 h without activity.
 """
-import collections, json, mimetypes, os, queue, re, secrets, sys, threading, time
+import collections, json, mimetypes, os, queue, re, secrets, subprocess, sys, tempfile, threading, time
+from urllib.parse import unquote
 from urllib.parse import parse_qs, urlsplit
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
@@ -27,6 +29,54 @@ MAX_ROOMS, MAX_TEXT, MAX_LINES, MAX_DRILLS, MAX_SUBS = 300, 600, 30, 40, 20
 ROOM_TTL = 12 * 3600
 PING = 15
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+LIP_PY = os.path.join(HERE, "lipread", ".venv", "bin", "python")
+LIP_IDLE = 600  # stop the lip worker (and free its ~1 GB) after 10 idle minutes
+MAX_CLIP = 12_000_000
+
+
+class Lips:
+    """One lip-reading worker process (lipread/worker.py), started on first use, one clip at a time."""
+    def __init__(self):
+        self.p, self.lock, self.used, self.waiting = None, threading.Lock(), 0.0, 0
+        threading.Thread(target=self._reaper, daemon=True).start()
+
+    def available(self):
+        return os.path.exists(LIP_PY) and os.path.exists(os.path.join(HERE, "lipread", "models", "lipread_ctc.int8.onnx"))
+
+    def _start(self):
+        self.p = subprocess.Popen([LIP_PY, os.path.join(HERE, "lipread", "worker.py")], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+        if "ready" not in (self.p.stdout.readline() or ""):
+            self.p.kill(); self.p = None
+            raise RuntimeError("lip worker failed to start")
+
+    def read(self, path, drills, mode):
+        with self.lock:
+            self.used = time.time()
+            if self.p is None or self.p.poll() is not None:
+                self._start()
+            self.p.stdin.write(json.dumps({"path": path, "drills": drills, "mode": mode}) + "\n")
+            line = self.p.stdout.readline()
+            self.used = time.time()
+            if not line:
+                self.p = None
+                raise RuntimeError("lip worker died")
+            return json.loads(line)
+
+    def _reaper(self):
+        while True:
+            time.sleep(30)
+            if self.p is not None and time.time() - self.used > LIP_IDLE and self.lock.acquire(blocking=False):
+                try:
+                    self.p.stdin.close(); self.p.wait(10)
+                except Exception:
+                    self.p.kill()
+                self.p = None
+                self.lock.release()
+
+
+lips = Lips()
 lock = threading.Lock()
 changed = threading.Condition(lock)  # long-pollers wait on this
 rooms = {}  # code -> dict(token, drills, drill, lines, interim, seq, subs:set(queue), touched)
@@ -80,7 +130,7 @@ class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *a):
-        if any(x in (self.path or "") for x in ("/events", "/pub", "/poll")):
+        if any(x in (self.path or "") for x in ("/events", "/pub", "/poll", "/lips")):
             return  # too chatty
         sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % a))
 
@@ -235,6 +285,45 @@ class H(BaseHTTPRequestHandler):
             msgs = [m for m in r["log"] if m["seq"] > after]
             return self.send_json({"msgs": msgs, "seq": r["seq"]})
 
+    def lipread(self, code):
+        """POST /api/room/CODE/lips?token=T&mode=drill|free, body = a short video clip (webm/mp4),
+        header X-Drills = URI-encoded JSON list of drill entries. Returns the worker's JSON."""
+        qs = parse_qs(urlsplit(self.path).query)
+        with lock:
+            r = rooms.get(code)
+            if r is None or r["token"] is None or not secrets.compare_digest(qs.get("token", [""])[0], r["token"]):
+                return self.send_json({"error": "no such room or wrong token"}, 403)
+        if not lips.available():
+            return self.send_json({"error": "lip reading is not installed on this server"}, 501)
+        n = int(self.headers.get("Content-Length") or 0)
+        if not 0 < n <= MAX_CLIP:
+            return self.send_json({"error": "clip missing or too large"}, 413)
+        data = self.rfile.read(n)
+        if lips.waiting >= 2:  # stale clips are useless: tell the phone to skip this one
+            return self.send_json({"error": "busy", "busy": True}, 429)
+        try:
+            drills = json.loads(unquote(self.headers.get("X-Drills") or "[]"))
+        except ValueError:
+            drills = []
+        mode = "drill" if qs.get("mode", [""])[0] == "drill" else "free"
+        fd, path = tempfile.mkstemp(suffix=".clip")
+        try:
+            os.write(fd, data); os.close(fd)
+            lips.waiting += 1
+            try:
+                out = lips.read(path, drills if isinstance(drills, list) else [], mode)
+            finally:
+                lips.waiting -= 1
+            out.pop("trace", None)
+            return self.send_json(out)
+        except Exception as e:
+            return self.send_json({"error": str(e)[:200]}, 500)
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
     def chunk(self, data):
         self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
         self.wfile.flush()
@@ -244,7 +333,7 @@ class H(BaseHTTPRequestHandler):
         try:
             if p == "/api/room" and method == "POST":
                 return self.create()
-            m = re.fullmatch(r"/api/room/(%s)(/pub|/events|/poll)?" % CODE_RE, p, re.I)
+            m = re.fullmatch(r"/api/room/(%s)(/pub|/events|/poll|/lips)?" % CODE_RE, p, re.I)
             if not m:
                 return self.send_json({"error": "not found"}, 404)
             code, sub = m.group(1).upper(), m.group(2)
@@ -252,6 +341,8 @@ class H(BaseHTTPRequestHandler):
                 return self.publish(code)
             if sub == "/events" and method == "GET":
                 return self.events(code)
+            if sub == "/lips" and method == "POST":
+                return self.lipread(code)
             if sub == "/poll" and method == "GET":
                 return self.poll(code)
             if sub is None and method == "GET":

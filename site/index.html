@@ -52,6 +52,17 @@
     <button id="mic" class="mic">🎤 Start listening</button>
   </div>
   <div id="mic-msg" class="msg"></div>
+  <details id="lips-box" class="lips">
+    <summary>👄 Lip reading (camera, for loud gyms)</summary>
+    <p class="note">Hold this phone in front of your face, about an arm's length away, with your face lit. Lip reading is reliable only for the drill names; whole sentences are often wrong.</p>
+    <video id="lips-cam" playsinline muted autoplay hidden></video>
+    <button id="lips-hold" class="mic lipsbtn">👄 Hold &amp; say a drill</button>
+    <div class="row">
+      <button id="lips-cont" class="small">Continuous lips: off</button>
+      <label class="note"><input type="checkbox" id="lips-text"> also send lip-read sentences to her screen</label>
+    </div>
+    <div id="lips-msg" class="msg"></div>
+  </details>
   <div class="drillhead">Drill now: <b id="speak-drill">none</b></div>
   <div id="drill-buttons" class="drills"></div>
   <div class="row"><button id="edit-drills" class="small">Edit drills</button><button id="clear-drill" class="small">No drill</button><button id="clear-text" class="small">Clear text</button></div>
