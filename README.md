@@ -71,7 +71,47 @@ hostname:
 The site is public, but it holds only live captions. Publishing to a room needs that room's
 secret token, which only the coach's phone has. Rooms are capped at 300.
 
+## Static build: https://robroth.ca/captions/ (GitHub Pages, no server)
+
+The same `site/` also runs as a purely static site. `sh deploy/build_pages.sh` copies it into
+`~/projects/robroth-site-pages/captions/` (clone of `robertarthurjackson/robertarthurjackson.github.io`,
+CNAME robroth.ca), writes `config.js` with `static: true`, and sets the manifest `start_url`/`scope` to
+`/captions/`. Then commit and push inside the pages repo, which publishes it. Only `captions/` is touched.
+Nothing there depends on the Umbrel or on Cloudflare. The self-hosted version on :8099 is unchanged and
+still uses `server.py`.
+
+- **Relay:** public MQTT brokers over `wss://`: `broker.emqx.io:8084` and `broker.hivemq.com:8884`,
+  used **in parallel** (the coach publishes to both, her phone listens to both, sequence numbers drop
+  duplicates), so either one can be down. Client: mqtt.js 5.18.0 (MIT), vendored in
+  `site/vendor/mqtt.min.js` with `mqtt.LICENSE.md`. No CDN at runtime. Code is in `site/mqtt_relay.js`.
+- **Privacy:** the join code is a 16-character secret (80 random bits, Crockford base32, shown as
+  `XXXX-XXXX-XXXX-XXXX`). HKDF-SHA256 turns it into the topic name and an AES-128-GCM key. Every payload
+  is encrypted with WebCrypto. The secret only travels in the URL fragment (`#/watch/SECRET`, never sent
+  to a server), in the QR code, or typed. The brokers see a random topic and ciphertext.
+- **Joining:** the QR code / link is the main way (nothing to type). The typed code is the whole
+  16-character secret, case and dashes ignored, `O`/`I`/`L` read as `0`/`1`. A 4-letter code cannot carry
+  a key, so the old short code is gone from this version. The trade-off: 16 characters are harder to read
+  aloud than 4, but 4 letters could be guessed by anyone.
+- **Catch-up:** the coach keeps a retained snapshot (last lines, drill, drill list) and also re-sends it
+  when a phone says hello after subscribing. EMQX's public broker does not deliver retained messages, so
+  the hello path is what makes late joins work there. HiveMQ does both.
+- **Throttle:** interim results are published at most about 4 times a second; finals, drills and clears
+  are never dropped. The coach also sends a heartbeat every 15 s, so her phone can say **Live** vs
+  **waiting for the coach**. A connection indicator on both screens shows broker state, with
+  auto-reconnect.
+- **Lip reading** is hidden (it needs the server). The help page says it is self-hosted only.
+- **Limits:** public brokers have no SLA, may rate-limit, and could change or drop WebSocket access.
+  Anyone who knows the secret can read and also publish, because the key is shared. Retained snapshots
+  are cleared when the coach taps **New code**, but a broker may keep them until its own expiry.
+- The service worker is `sw.js` in the same folder, so its scope on robroth.ca is `/captions/` only.
+
 ## Tests
+
+- `node tests/test_mqtt_e2e.js`: headless, against the **real public brokers** (emqx, hivemq, then both),
+  using the vendored mqtt.js and the real `site/mqtt_relay.js`: coach publish, decrypt on a watcher,
+  interim throttle, late-join catch-up, wrong-secret isolation, ciphertext only on the wire.
+- `NODE_PATH=<jsdom>/node_modules node tests/dom_test_static.js [http://127.0.0.1:8123/captions/]`: the static
+  UI in jsdom over the real brokers (serve the built pages folder first with `python3 -m http.server`).
 
 - `python3 tests/test_relay.py [base]`: room create, SSE delivery, reconnect catch-up, bad
   token, reclaim after restart, clear.

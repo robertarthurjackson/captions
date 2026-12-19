@@ -5,9 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>How to use - Live captions</title>
-<link rel="icon" href="/icons/icon-192.png">
-<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+<script src="config.js"></script>
+<script>if (window.CAPTIONS && window.CAPTIONS.static) document.documentElement.classList.add("static");</script>
 <style>
+  .only-static { display: none; }
+  html.static .only-static { display: revert; }
+  html.static .only-self { display: none; }
   body { height: auto; font-size: 1.25rem; line-height: 1.5; }
   .help { max-width: 40rem; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px 48px; }
   .help h1 { font-size: 2.4rem; }
@@ -25,7 +30,7 @@
 </head>
 <body>
 <main class="help">
-  <a class="back" href="/">‹ Back to the app</a>
+  <a class="back" href="./">‹ Back to the app</a>
   <h1>❓ How to use</h1>
 
   <nav class="toc">
@@ -43,6 +48,7 @@
 
   <h2 id="what">1. What this app does</h2>
   <p>It turns the coach's voice into big words on her phone, as you speak. When you say the name of a drill, a big yellow banner shows it, and it stays there until you name the next drill.</p>
+  <p class="tip only-static">This is the <b>web version</b> at robroth.ca/captions. It needs only an internet connection (wifi or mobile data) on both phones. The words travel <b>scrambled (end-to-end encrypted)</b> through a free public relay, so the relay cannot read them. Only the QR code or the 16-character code unlocks them, so don't post that publicly.</p>
 
   <h2 id="before">2. Before practice</h2>
   <ol>
@@ -61,14 +67,17 @@
     <li>Open the app and tap <span class="btn">🎤 Speak (coach)</span>.</li>
     <li>Tap <span class="btn">🎤 Start listening</span>.</li>
     <li>Your phone asks to use the microphone. Tap <b>Allow</b>. The button turns red and says <b>Stop listening</b>.</li>
-    <li>Show her the code. Either tap <span class="btn">QR</span> and let her scan the square code, or tell her the 4-letter <b>Code</b> at the top of your screen.</li>
+    <li class="only-self">Show her the code. Either tap <span class="btn">QR</span> and let her scan the square code, or tell her the 4-letter <b>Code</b> at the top of your screen.</li>
+    <li class="only-static">Show her the code. The best way: tap <span class="btn">QR</span> and let her scan the square code with her phone's camera. Or tap <span class="btn">Copy link</span> and send her the link in a text message. Or read her the 16-character <b>Code</b> at the top of your screen (4 groups of 4, for example <code>7K3Q-M9XB-2D4F-HT8W</code>).</li>
   </ol>
 
   <h2 id="her">4. Her phone</h2>
   <ol>
     <li>Open the app and tap <span class="btn">👀 Watch (her phone)</span>.</li>
-    <li>Type the code and tap <span class="btn">Open</span>. Or point the camera at the coach's QR code and open the link it shows.</li>
+    <li class="only-self">Type the code and tap <span class="btn">Open</span>. Or point the camera at the coach's QR code and open the link it shows.</li>
+    <li class="only-static">Point the phone's camera at the coach's QR code and open the link it shows. That joins straight away, with nothing to type. If you can't scan, tap <span class="btn">Open</span> after typing the 16-character code (capital letters or small, dashes optional).</li>
     <li>Words appear as soon as the coach talks. The screen stays on.</li>
+    <li class="only-static">Add the page to the home screen <i>after</i> opening the link. If the home screen icon opens the first page instead of the room, tap <span class="btn">Watch</span>: it remembers the last room and the code is filled in for you.</li>
   </ol>
 
   <h2 id="during">5. During practice</h2>
@@ -102,12 +111,15 @@
   </ol>
 
   <h2 id="lips">8. Lip reading</h2>
+  <p class="tip only-static"><b>Not in this version.</b> Lip reading needs a computer at the club to read the video, so it is only on the <b>self-hosted version</b>. This web version has no lip reading button. Use the microphone, a lapel mic, or the typing box instead.</p>
+  <div class="only-self">
   <p>On the Speak screen, open <span class="btn">👄 Lip reading</span>. Use it when the gym is too loud for the microphone.</p>
   <ol>
     <li>Hold the phone about an arm's length away, facing your face, with good light on you.</li>
     <li><b>Press and hold</b> <span class="btn">👄 Hold &amp; say a drill</span>, say the drill name, then let go. The app reads your lips and changes the banner.</li>
   </ol>
   <p class="tip"><b>Careful:</b> lip reading is good for drill names only. Whole sentences are often wrong, so they are not sent to her screen unless you tick the box "also send lip-read sentences to her screen". Leave it unticked unless you really need it.</p>
+  </div>
 
   <h2 id="trouble">9. Something is wrong</h2>
   <ul>
@@ -120,7 +132,9 @@
       </ul>
     </li>
     <li><b>Her screen is stuck.</b> Pull down on the screen to refresh. If that doesn't help, tap ‹ to go back, tap <b>Watch</b>, and type the code again.</li>
-    <li><b>The code changed.</b> Tapping <span class="btn">New code</span> makes a new code. Give her the new one. If it changed by itself, show her the QR code again or tell her the new 4-letter code.</li>
+    <li class="only-self"><b>The code changed.</b> Tapping <span class="btn">New code</span> makes a new code. Give her the new one. If it changed by itself, show her the QR code again or tell her the new 4-letter code.</li>
+    <li class="only-static"><b>The code changed.</b> Tapping <span class="btn">New code</span> makes a new code, and the old QR code stops working. Give her the new QR code. The code stays the same otherwise, even if you close and reopen the app, as long as you use the same phone and browser.</li>
+    <li class="only-static"><b>Her screen says "Connecting…" or "waiting for the coach".</b> Both phones need internet. Her phone connects to a free public relay; if one relay is down the app uses the other. "waiting for the coach" means her phone is connected, but the coach phone is not sending: check that the coach app is open on the Speak screen. Words missed while her phone was off come back by themselves when it reconnects (the last few lines and the drill).</li>
   </ul>
 
   <h2 id="tips">10. Tips</h2>
@@ -128,9 +142,10 @@
     <li>Hold the phone close to your mouth and face it while you talk.</li>
     <li>A <b>lapel mic</b> or <b>Bluetooth mic</b> helps a lot in a loud gym. It is the best thing you can add.</li>
     <li>Talk in short, clear sentences and pause between them.</li>
+    <li class="only-static">The free public relay has <b>no guarantee</b> of always being up, and it can be slower on a busy day. Before an important game, open both phones a few minutes early and test with a few words. The self-hosted version at the club doesn't depend on it.</li>
   </ul>
 
-  <a class="big" href="/" style="margin-top:2em">‹ Back to the app</a>
+  <a class="big" href="./" style="margin-top:2em">‹ Back to the app</a>
 </main>
 </body>
 </html>

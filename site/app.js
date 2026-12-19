@@ -1,6 +1,10 @@
 /* Live captions: landing, Speak (coach), Watch (her phone), Solo. No dependencies but vendor/qr.js. */
 "use strict";
 const $ = (id) => document.getElementById(id);
+/* Two flavours from one codebase: the self-hosted server (relay under /api) and the static GitHub Pages build
+   (config.js sets static=true; relay = encrypted public MQTT brokers, see mqtt_relay.js). */
+const STATIC = !!(window.CAPTIONS && window.CAPTIONS.static);
+if (STATIC) document.documentElement.classList.add("static");
 const LS = {
   get(k, d) { try { const v = localStorage.getItem("cap." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem("cap." + k, JSON.stringify(v)); } catch (e) {} },
@@ -131,13 +135,29 @@ function route() {
   const [a, b] = h.split("/");
   if (a === "speak") current = Speak();
   else if (a === "solo") current = Solo();
+  else if (a === "watch" && b && STATIC) {
+    const secret = CapRelay.normSecret(b);
+    if (secret) current = WatchStatic(secret); else { show("v-join"); $("join-err").textContent = "That link or code is not complete. Ask the coach for the QR code again."; }
+  }
   else if (a === "watch" && b) current = Watch(b.toUpperCase());
-  else if (a === "watch") { show("v-join"); const lastCode = LS.get("lastWatch", ""); $("join-code").value = lastCode; }
+  else if (a === "watch") { show("v-join"); $("join-err").textContent = ""; const lastCode = LS.get("lastWatch", ""); $("join-code").value = STATIC && lastCode ? CapRelay.fmtSecret(lastCode) : lastCode; }
   else { show("v-home"); Wake.off(); }
 }
 addEventListener("hashchange", route);
+if (STATIC) {
+  // typed join code = the whole 16-character secret (the QR / link carries the same thing)
+  const inp = $("join-code");
+  inp.removeAttribute("maxlength"); inp.placeholder = "XXXX-XXXX-XXXX-XXXX"; inp.style.fontSize = "1.5rem"; inp.style.letterSpacing = "0.05em";
+  $("join-hint").textContent = "Scan the coach's QR code with the camera, or type the 16-character code shown under it";
+}
 $("join-form").addEventListener("submit", (e) => {
-  e.preventDefault(); const c = $("join-code").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  e.preventDefault();
+  if (STATIC) {
+    const s = CapRelay.normSecret($("join-code").value);
+    if (s) location.hash = "#/watch/" + s; else $("join-err").textContent = "The code has 16 letters and numbers (4 groups of 4). Check it and try again.";
+    return;
+  }
+  const c = $("join-code").value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (c.length >= 4) location.hash = "#/watch/" + c;
 });
 
@@ -237,6 +257,35 @@ function Watch(code) {
   return { leave() { alive = false; pollGen++; clearInterval(dog); clearTimeout(timer); if (es) es.close(); if (ctrl) ctrl.abort(); document.removeEventListener("visibilitychange", wake); removeEventListener("online", wake); Wake.off(); } };
 }
 
+/* ---- Watch, static build: encrypted MQTT relay (see mqtt_relay.js) ---- */
+function WatchStatic(secret) {
+  LS.set("lastWatch", secret);
+  const scr = screenView("Waiting for the coach…");
+  $("solo-mic").hidden = true;
+  let up = 0, total = 2, live = false;
+  const status = () => {
+    if (!up) hud("Connecting…", true);
+    else hud(live ? "Live" : "Connected · waiting for the coach", false);
+  };
+  const w = new CapRelay.Watcher({
+    secret,
+    onState: (st) => { scr.load(st); },
+    onMsg: (m) => {
+      if (m.type === "interim") scr.setInterim(m.text);
+      else if (m.type === "final") scr.final(m.text);
+      else if (m.type === "drill") scr.setDrill(m.drill);
+      else if (m.type === "clear") scr.clear();
+    },
+    onNet: (u, t) => { up = u; total = t; status(); },
+    onLive: (l) => { live = l; status(); },
+  });
+  status();
+  w.ready.catch(() => hud("This browser can't decrypt here. Use up-to-date Chrome or Safari.", true));
+  const wake = () => { if (document.visibilityState === "visible") w.kick(); };
+  document.addEventListener("visibilitychange", wake); addEventListener("online", wake);
+  return { leave() { w.stop(); document.removeEventListener("visibilitychange", wake); removeEventListener("online", wake); Wake.off(); } };
+}
+
 /* ---- Speak (coach) ---- */
 function Speak() {
   show("v-speak");
@@ -252,7 +301,22 @@ function Speak() {
     const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     return { status: r.status, data: await r.json().catch(() => ({})) };
   };
-  const claim = async () => {
+  /* static build: one encrypted channel per join secret; state (lines, drill) is kept so a reload keeps the banner */
+  let chan = null, saved = LS.get("cstate", {});
+  const openChan = () => {
+    if (chan) chan.stop(false);
+    chan = new CapRelay.Coach({
+      secret: room.secret, drills: drillList().map(drillName), initial: saved,
+      onNet: (u) => net(u > 0),
+      onState: (st) => { saved = { lines: st.lines, drill: st.drill }; LS.set("cstate", saved); },
+    });
+    chan.ready.catch(() => { $("mic-msg").textContent = "This browser can't encrypt here. Open the page from https://robroth.ca/captions/ in an up-to-date Chrome or Safari."; });
+  };
+  const claimStatic = async () => {
+    if (!room || !room.secret) { room = { secret: CapRelay.genSecret() }; LS.set("room", room); saved = {}; LS.set("cstate", saved); }
+    showRoom(); net(false); openChan();
+  };
+  const claim = STATIC ? claimStatic : async () => {
     const body = { drills: drillList().map(drillName) };
     if (room) { body.code = room.code; body.token = room.token; }
     const r = await api("/api/room", body);
@@ -261,6 +325,7 @@ function Speak() {
     showRoom(); net(true);
   };
   const send = (msg) => {
+    if (STATIC) { if (chan) chan.send(msg); return; }
     if (msg.type === "interim" && q.length && q[q.length - 1].type === "interim") q[q.length - 1] = msg; else q.push(msg);
     pump();
   };
@@ -300,6 +365,11 @@ function Speak() {
   };
 
   const showRoom = () => {
+    if (STATIC) {
+      $("room-code").textContent = CapRelay.fmtSecret(room.secret);
+      const link = location.origin + location.pathname.replace(/index\.html$/, "") + "#/watch/" + room.secret;
+      $("watch-link").textContent = link; drawQR($("qr"), link); return;
+    }
     $("room-code").textContent = room.code;
     const link = location.origin + "/w/" + room.code;
     $("watch-link").textContent = link;
@@ -316,7 +386,10 @@ function Speak() {
   $("show-qr").onclick = () => { $("qr-box").hidden = !$("qr-box").hidden; };
   $("hide-qr").onclick = () => { $("qr-box").hidden = true; };
   $("copy-link").onclick = () => { navigator.clipboard && navigator.clipboard.writeText($("watch-link").textContent); };
-  $("new-room").onclick = async () => { if (!confirm("Make a new code? Her phone will need the new code.")) return; room = null; LS.set("room", null); try { await claim(); send({ type: "drill", drill }); } catch (e) { net(false); } };
+  $("new-room").onclick = async () => {
+    if (!confirm("Make a new code? Her phone will need the new code.")) return;
+    if (STATIC) { if (chan) chan.stop(true); chan = null; room = null; LS.set("room", null); await claim(); $("qr-box").hidden = false; if (drill) send({ type: "drill", drill }); return; }
+    room = null; LS.set("room", null); try { await claim(); send({ type: "drill", drill }); } catch (e) { net(false); } };
   $("clear-drill").onclick = () => setDrill("");
   $("clear-text").onclick = () => { preview.clear(); send({ type: "clear" }); };
   $("edit-drills").onclick = () => { $("drill-editor").hidden = !$("drill-editor").hidden; $("drill-text").value = drillList().join("\n"); };
@@ -331,13 +404,18 @@ function Speak() {
     $("type-text").value = ""; detect(t, true); preview.final(t); send({ type: "final", text: t });
   };
 
-  const lipsCtl = Lips({ room: () => room, drills: drillList, setDrill, sendText: (t) => { preview.final(t); send({ type: "final", text: t }); } });
+  // lip reading needs the self-hosted server (camera video goes to its model); hidden in the static build
+  if (STATIC) $("lips-box").hidden = true;
+  const lipsCtl = STATIC ? { stop() {} } : Lips({ room: () => room, drills: drillList, setDrill, sendText: (t) => { preview.final(t); send({ type: "final", text: t }); } });
 
   drawDrills();
   $("qr-box").hidden = !!LS.get("qrSeen", false); LS.set("qrSeen", true);
+  if (STATIC) { $("watchers").textContent = ""; if (saved.drill) { drill = saved.drill; preview.setDrill(drill, false); $("speak-drill").textContent = drill; (saved.lines || []).forEach((t) => preview.final(t)); drawDrills(); } }
   claim().then(() => {}).catch(() => net(false));
   Wake.on();
-  return { leave() { alive = false; L.stop(); lipsCtl.stop(); Wake.off(); } };
+  const wakeNet = () => { if (STATIC && document.visibilityState === "visible" && chan) chan.kick(false); };
+  document.addEventListener("visibilitychange", wakeNet); addEventListener("online", wakeNet);
+  return { leave() { alive = false; L.stop(); lipsCtl.stop(); if (chan) chan.stop(false); document.removeEventListener("visibilitychange", wakeNet); removeEventListener("online", wakeNet); Wake.off(); } };
 }
 
 /* ---- Lip reading (coach phone camera -> server -> text/drill) ----
@@ -415,5 +493,5 @@ function drawQR(canvas, text) {
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (m[r][k]) c.fillRect((k + quiet) * s, (r + quiet) * s, s, s);
 }
 
-if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(() => {}));
 route();

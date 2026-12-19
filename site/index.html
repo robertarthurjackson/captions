@@ -9,10 +9,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Captions">
 <title>Live captions</title>
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icons/icon-192.png">
-<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<link rel="stylesheet" href="/app.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
 
@@ -22,20 +22,21 @@
   <a class="big" href="#/speak">🎤 Speak <small>(coach)</small></a>
   <a class="big" href="#/watch">👀 Watch <small>(her phone)</small></a>
   <a class="big" href="#/solo">📱 Solo <small>(this phone listens and shows)</small></a>
-  <a class="big help-link" href="/help.html">❓ How to use <small>(step by step instructions)</small></a>
+  <a class="big help-link" href="help.html">❓ How to use <small>(step by step instructions)</small></a>
   <p class="note">Speak and Solo need the microphone (Chrome on Android, or Safari on iPhone). Watch only shows text.</p>
 </section>
 
 <!-- Watch: ask for code -->
 <section id="v-join" class="view">
   <h1>Watch</h1>
-  <p>Type the code shown on the coach's phone</p>
+  <p id="join-hint">Type the code shown on the coach's phone</p>
   <form id="join-form">
     <input id="join-code" autocomplete="off" autocapitalize="characters" maxlength="5" placeholder="ABCD" inputmode="text">
     <button class="big" type="submit">Open</button>
   </form>
+  <p id="join-err" class="msg"></p>
   <a class="back" href="#/">‹ Back</a>
-  <p><a class="back" href="/help.html">❓ How to use</a></p>
+  <p><a class="back" href="help.html">❓ How to use</a></p>
 </section>
 
 <!-- Coach console -->
@@ -44,7 +45,7 @@
     <a class="back" href="#/">‹</a>
     <div class="room">Code <b id="room-code">····</b> <span id="speak-net" class="dot"></span> <small id="watchers" class="note"></small></div>
     <button id="show-qr" class="small">QR</button>
-    <a class="small" href="/help.html" style="text-decoration:none">❓</a>
+    <a class="small" href="help.html" style="text-decoration:none">❓</a>
   </div>
   <div id="qr-box" class="qr-box" hidden>
     <canvas id="qr"></canvas>
@@ -94,7 +95,7 @@
   </div>
 </section>
 
-<script src="/vendor/qr.js"></script>
-<script src="/app.js"></script>
+<script src="config.js"></script>
+<script src="vendor/qr.js"></script><script src="app.js"></script>
 </body>
 </html>
