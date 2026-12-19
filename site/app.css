@@ -29,6 +29,10 @@ button { font: inherit; cursor: pointer; }
 .qr-box .small { color: #000; background: #eee; border-color: #999; }
 .mic { width: 100%; padding: 22px; font-size: 1.6rem; font-weight: 700; border: 0; border-radius: 16px; background: #2ecc40; color: #000; }
 .mic.on { background: #ff4136; color: #fff; }
+.nextbtn { background: #ffd400; color: #000; padding: 26px 22px; font-size: 1.9rem; }
+.nextbtn small { font-size: 0.5em; font-weight: 600; }
+.autonext { display: block; margin: 0 0 10px; font-size: 1rem; }
+.screen.full { cursor: pointer; }
 .msg { color: #ffb3b3; min-height: 1.2em; }
 .drillhead { font-size: 1.2rem; margin: 10px 0 6px; }
 .drillhead b { color: #ffd400; }
@@ -50,7 +54,7 @@ textarea { width: 100%; font-size: 1.1rem; background: #111; color: #fff; border
 .drill.flash { animation: flash 1.6s ease-out; }
 @keyframes flash { 0% { background: #fff; transform: scale(1.06); box-shadow: 0 0 0 12px #fff; }
   40% { background: #00e5ff; } 100% { background: #ffd400; transform: scale(1); box-shadow: 0 0 0 0 transparent; } }
-.lines { flex: 1; overflow-y: auto; display: flex; flex-direction: column; scroll-behavior: smooth; }
+.lines { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
 .lines .spacer { flex: 1; }
 .line { font-size: calc(var(--fs) * 0.55); line-height: 1.2; color: #aaa; margin: 0.25em 0; font-weight: 600; overflow-wrap: anywhere; }
 .line.prev { color: #ddd; font-size: calc(var(--fs) * 0.7); }

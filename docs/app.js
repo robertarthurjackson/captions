@@ -15,7 +15,8 @@ const drillList = () => LS.get("drills", DEFAULT_DRILLS);
 const drillName = (entry) => entry.split("/")[0].trim();
 const DEFAULT_REPLIES = ["✅ Yes", "❌ No", "🔁 Again?", "✋ Break", "💧 Water", "🤕 Hurt", "🏁 Done", "👍"];
 const replyList = () => { const l = LS.get("replies", null); return Array.isArray(l) && l.length ? l : DEFAULT_REPLIES; };
-const clockTime = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const GRACE_MS = 2500;   // speech phrases closer together than this are one instruction: they stack instead of replacing
+const clockTime =(t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /* ---------------- caption screen renderer ---------------- */
 class Screen {
@@ -33,10 +34,12 @@ class Screen {
   final(t) { t = (t || "").trim(); if (t) this.lines.push(t); if (this.lines.length > 30) this.lines.shift(); this.interim = ""; this.render(); }
   setInterim(t) { this.interim = t || ""; this.render(); }
   clear() { this.lines = []; this.interim = ""; this.render(); }
+  clearAll() { this.lines = []; this.interim = ""; this.setDrill("", false); this.render(); }   // words and the drill banner
   setDrill(d, flash = true) {
-    const changed = d !== this.drill; this.drill = d || "";
+    this.drill = d || "";
     this.nameEl.textContent = this.drill; this.drillEl.classList.toggle("none", !this.drill);
-    if (changed && flash && this.drill) { this.drillEl.classList.remove("flash"); void this.drillEl.offsetWidth; this.drillEl.classList.add("flash"); }
+    // a drill message always flashes, even the same drill again: that is how she sees a new command
+    if (flash && this.drill) { this.drillEl.classList.remove("flash"); void this.drillEl.offsetWidth; this.drillEl.classList.add("flash"); }
   }
   render() {
     const items = this.lines.slice(-this.keep).map((t) => ({ t, k: "" }));
@@ -257,6 +260,8 @@ let bigScreen = null;
 function screenView(placeholder) {
   show("v-screen");
   bigScreen = new Screen($("screen"), { fsKey: "fs", keep: 6, placeholder });
+  // tap the words or banner to clear them on this phone (until something new arrives); the reply buttons and HUD sit outside #screen
+  $("screen").onclick = () => bigScreen.clearAll();
   $("font-up").onclick = () => bigScreen.bump(6);
   $("font-dn").onclick = () => bigScreen.bump(-6);
   Wake.on();
@@ -270,9 +275,12 @@ function Solo() {
   const match = makeMatcher(drillList()); let seen = new Set();
   const btn = $("solo-mic"); btn.hidden = false;
   const detect = (t, fin) => { const d = match(t); if (d && !seen.has(d)) { seen.add(d); scr.setDrill(d); } if (fin) seen = new Set(); };
+  // a new sentence replaces the old words and drill (same rule as the coach's "replace" switch; continuation within GRACE_MS appends)
+  let fresh = true, lastEnd = 0;
+  const begin = (t) => { if (!fresh || !t.trim()) return; fresh = false; if (LS.get("autoNext", true) && Date.now() - lastEnd > GRACE_MS) scr.clearAll(); };
   const L = new Listener({
-    interim: (t) => { scr.setInterim(t); detect(t, false); },
-    final: (t) => { detect(t, true); scr.final(t); },
+    interim: (t) => { begin(t); scr.setInterim(t); detect(t, false); },
+    final: (t) => { begin(t); detect(t, true); scr.final(t); fresh = true; lastEnd = Date.now(); },
     state: (on) => { btn.classList.toggle("on", on); if (L.want) hud(on ? "Listening" : "Restarting…"); else hud("Mic off"); },
     error: (m) => { if (m) hud(m, true); },
   });
@@ -456,13 +464,26 @@ function Speak() {
     document.querySelectorAll("#drill-buttons button").forEach((b) => b.classList.toggle("cur", b.dataset.d === d));
     send({ type: "drill", drill: d });
   };
-  const detect = (t, fin) => { const d = match(t); if (d && !seen.has(d)) { seen.add(d); if (d !== drill) setDrill(d); } if (fin) seen = new Set(); };
+  const detect = (t, fin) => { const d = match(t); if (d && !seen.has(d)) { seen.add(d); setDrill(d); } if (fin) seen = new Set(); };
+  /* Moving on: clear her screen (words + banner). Used by the big Clear / Next button and by "replace" mode. */
+  const autoNext = () => $("auto-next").checked;
+  const clearBoth = () => { preview.clear(); send({ type: "clear" }); if (drill) setDrill(""); };
+  const clearWords = () => { preview.clear(); send({ type: "clear" }); };   // always sent: her screen may hold words this phone no longer remembers (page reload)
+  // first words of a new message: wipe the old words, and the old drill unless this message names one. Typed text always counts as new;
+  // speech phrases within GRACE_MS of the last one are the same instruction and stack.
+  let fresh = true, lastEnd = 0;
+  const begin = (t, typed) => {
+    if (!typed && (!fresh || !t.trim())) return; fresh = false;
+    if (!autoNext() || (!typed && Date.now() - lastEnd <= GRACE_MS)) return;
+    clearWords(); if (drill && !match(t)) setDrill("");
+  };
+  const pick = (n) => { if (autoNext()) clearWords(); setDrill(n); };   // drill button / lip-read drill
   const drawDrills = () => {
     const box = $("drill-buttons"); box.replaceChildren();
     drillList().forEach((e) => {
       const n = drillName(e); if (!n) return;
       const b = document.createElement("button"); b.textContent = n; b.dataset.d = n; b.classList.toggle("cur", n === drill);
-      b.onclick = () => setDrill(n); box.appendChild(b);
+      b.onclick = () => pick(n); box.appendChild(b);
     });
     match = makeMatcher(drillList());
   };
@@ -480,8 +501,8 @@ function Speak() {
   };
 
   const L = new Listener({
-    interim: (t) => { preview.setInterim(t); send({ type: "interim", text: t }); detect(t, false); },
-    final: (t) => { detect(t, true); preview.final(t); send({ type: "final", text: t }); },
+    interim: (t) => { begin(t, false); preview.setInterim(t); send({ type: "interim", text: t }); detect(t, false); },
+    final: (t) => { begin(t, false); detect(t, true); preview.final(t); send({ type: "final", text: t }); fresh = true; lastEnd = Date.now(); },
     state: (on) => { const b = $("mic"); b.classList.toggle("on", L.want); b.textContent = L.want ? (on ? "⏹ Stop listening" : "⏹ Stop (restarting…)") : "🎤 Start listening"; },
     error: (m) => { $("mic-msg").textContent = m; },
   });
@@ -493,6 +514,9 @@ function Speak() {
     if (!confirm("Make a new code? Her phone will need the new code.")) return;
     if (STATIC) { if (chan) chan.stop(true); chan = null; room = null; LS.set("room", null); await claim(); $("qr-box").hidden = false; if (drill) send({ type: "drill", drill }); return; }
     room = null; LS.set("room", null); try { await claim(); send({ type: "drill", drill }); } catch (e) { net(false); } };
+  $("auto-next").checked = LS.get("autoNext", true);
+  $("auto-next").onchange = () => LS.set("autoNext", $("auto-next").checked);
+  $("next-btn").onclick = () => { clearBoth(); fresh = true; lastEnd = 0; seen = new Set(); };
   $("clear-drill").onclick = () => setDrill("");
   $("clear-text").onclick = () => { preview.clear(); send({ type: "clear" }); };
   $("edit-drills").onclick = () => { $("drill-editor").hidden = !$("drill-editor").hidden; $("drill-text").value = drillList().join("\n"); };
@@ -526,12 +550,12 @@ function Speak() {
   };
   $("type-form").onsubmit = (e) => {
     e.preventDefault(); const t = $("type-text").value.trim(); if (!t) return;
-    $("type-text").value = ""; detect(t, true); preview.final(t); send({ type: "final", text: t });
+    $("type-text").value = ""; begin(t, true); detect(t, true); preview.final(t); send({ type: "final", text: t }); fresh = true; lastEnd = 0;
   };
 
   // lip reading needs the self-hosted server (camera video goes to its model); hidden in the static build
   if (STATIC) $("lips-box").hidden = true;
-  const lipsCtl = STATIC ? { stop() {} } : Lips({ room: () => room, drills: drillList, setDrill, sendText: (t) => { preview.final(t); send({ type: "final", text: t }); } });
+  const lipsCtl = STATIC ? { stop() {} } : Lips({ room: () => room, drills: drillList, setDrill: pick, sendText: (t) => { begin(t, true); preview.final(t); send({ type: "final", text: t }); } });
 
   drawDrills();
   $("qr-box").hidden = !!LS.get("qrSeen", false); LS.set("qrSeen", true);
